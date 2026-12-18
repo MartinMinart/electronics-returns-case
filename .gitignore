@@ -1,0 +1,30 @@
+web/node_modules/
+web/dist/
+web/coverage/
+*.log
+.env
+.DS_Store
+Thumbs.db
+solution.zip
+
+# Docker
+mysql_data/
+
+# Кэши
+.cache/
+*.tsbuildinfo
+
+# IDE
+.idea/
+.vscode/
+*.swp
+
+# Сборка Go
+*.exe
+*.out
+
+init-repo.ps1
+report.ps1
+_Reports/
+init-repo.ps1
+report.ps1
