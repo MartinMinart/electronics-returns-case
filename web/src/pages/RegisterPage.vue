@@ -120,7 +120,7 @@ const columns = [
       loading /><Panel
       v-else
       title="Клиентские возвраты"
-      :subtitle="`Найдено строк: ${number(total)}. Период — по дате приёма на складе.`"
+      :subtitle="`Найдено строк: ${number(total)}. Период – по дате приёма на складе.`"
       ><DataTable
         :rows="rows"
         :columns="columns"

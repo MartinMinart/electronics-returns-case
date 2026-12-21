@@ -23,8 +23,17 @@ mysql_data/
 *.exe
 *.out
 
+# Lock-файл web должен коммититься: в глобальном gitignore машины
+# есть правило package-lock.json, поэтому возвращаем файл в репозиторий.
+!web/package-lock.json
+
+# Служебные файлы вне Git; документы аудита – в docs/audit/
 init-repo.ps1
 report.ps1
 _Reports/
-init-repo.ps1
-report.ps1
+AUDIT.md
+!docs/audit/AUDIT.md
+
+# Legacy worktrees (GigaCode)
+.kilo/
+.gigacode_vsc/

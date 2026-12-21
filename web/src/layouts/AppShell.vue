@@ -2,7 +2,7 @@
 import { onMounted, ref, watch } from "vue";
 import { useRoute } from "vue-router";
 import BaseIcon from "../components/BaseIcon.vue";
-import logo from "../assets/froza.png";
+import logo from "../assets/electik.svg";
 import { useMeta } from "../composables/useMeta";
 import { date } from "../utils/format";
 
@@ -13,6 +13,7 @@ const groupOpen = ref(true);
 const navigation = [
   { name: "assignment", label: "Задание", icon: "document" },
   { name: "operations", label: "Операционные показатели", icon: "chart" },
+  { name: "returns-priority", label: "Возвраты", icon: "refresh" },
   { name: "returns-register", label: "Реестр возвратов", icon: "box" },
 ];
 onMounted(() => {
@@ -21,7 +22,7 @@ onMounted(() => {
 watch(
   () => route.meta.title,
   (title) => {
-    document.title = `${String(title ?? "Управление")} · FROZA`;
+    document.title = `${String(title ?? "Управление")} · Электик`;
   },
   { immediate: true },
 );
@@ -30,7 +31,7 @@ watch(
 <template>
   <div class="workspace" :class="{ 'workspace--compact': minimized }">
     <aside class="sidebar" aria-label="Главное меню">
-      <RouterLink to="/" class="brand" aria-label="FROZA — главная">
+      <RouterLink to="/" class="brand" aria-label="Электик – главная">
         <span class="brand__image"><img :src="logo" alt="" /></span>
         <span class="brand__caption">Тестовое задание</span>
       </RouterLink>

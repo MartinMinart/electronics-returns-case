@@ -10,8 +10,8 @@ import (
 	"syscall"
 	"time"
 
-	"assessment.local/returns/internal/httpapi"
-	"assessment.local/returns/internal/repository"
+	"electik.local/returns/internal/httpapi"
+	"electik.local/returns/internal/repository"
 )
 
 func main() {

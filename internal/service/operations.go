@@ -4,7 +4,7 @@ import (
 	"sort"
 	"time"
 
-	"assessment.local/returns/internal/domain"
+	"electik.local/returns/internal/domain"
 )
 
 type Source interface{ Snapshot() domain.Dataset }

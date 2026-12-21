@@ -5,7 +5,7 @@ import (
 	"strings"
 	"time"
 
-	"assessment.local/returns/internal/domain"
+	"electik.local/returns/internal/domain"
 )
 
 type ReturnRow struct {

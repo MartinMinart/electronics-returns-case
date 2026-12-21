@@ -85,3 +85,57 @@ export interface ReturnDetail {
     occurred_at: string;
   }[];
 }
+export interface PriorityDecisions {
+  received: number;
+  decided: number;
+  within_48: number;
+  share: number | null;
+  note: string;
+}
+export interface PriorityRejections {
+  dispatched: number;
+  received: number;
+  rejected: number;
+  share_of_dispatched: number | null;
+  share_of_received: number | null;
+  reasons: { deadline: number; packaging: number; policy: number; other: number };
+}
+export interface PriorityAgeBucket {
+  key: string;
+  label: string;
+  lines: number;
+  quantity: number;
+  value_minor: number;
+}
+export interface PriorityCapital {
+  lines: number;
+  quantity: number;
+  value_minor: number;
+  over_30_lines: number;
+  over_30_value_minor: number;
+  buckets: PriorityAgeBucket[];
+}
+export interface PriorityCase {
+  id: string;
+  return_id: string;
+  product: string;
+  supplier_id: string;
+  supplier_name: string;
+  quantity: number;
+  amount_minor: number;
+  age_days: number;
+  status: string;
+  reason: string;
+  reason_label: string;
+  next_action: string;
+}
+export interface ReturnsPriorityReport {
+  from: string;
+  to: string;
+  supplier_id: string;
+  as_of: string;
+  decisions: PriorityDecisions;
+  rejections: PriorityRejections;
+  capital: PriorityCapital;
+  cases: PriorityCase[];
+}

@@ -8,7 +8,7 @@ import (
 	"fmt"
 	"time"
 
-	"assessment.local/returns/internal/domain"
+	"electik.local/returns/internal/domain"
 	"github.com/go-sql-driver/mysql"
 )
 

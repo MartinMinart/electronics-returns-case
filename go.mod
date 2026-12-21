@@ -1,4 +1,4 @@
-module assessment.local/returns
+module electik.local/returns
 
 go 1.27.0
 

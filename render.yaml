@@ -1,0 +1,63 @@
+# Blueprint Render для проекта «Электик» (учебный сервис возвратов).
+#
+# Состав:
+#   - electik-api: Go API (Dockerfile.api, бинарь /app/server), слушает :8081,
+#     healthcheck /healthz (проверяет соединение с MySQL), план free, регион frankfurt;
+#   - electik-web: статика Vue за nginx (Dockerfile.web), слушает :8080,
+#     проксирует /api/ и /healthz на API; план free, регион frankfurt.
+#
+# MySQL:
+#   Managed MySQL в Blueprint Render на плане free недоступен (в free-плане Blueprint
+#   доступен только Postgres). Поэтому API подключается к внешней MySQL 8.4
+#   (например, PlanetScale, Aiven, Railway или собственный сервер).
+#   DATABASE_DSN задаётся вручную в панели Render (sync: false), формат DSN драйвера
+#   go-sql-driver/mysql:
+#     user:password@tcp(host:3306)/database?tls=true
+#   Параметры parseTime и time_zone='+03:00' код выставляет сам (internal/repository/mysql.go);
+#   провайдер должен поддерживать utf8mb4_0900_bin и сессионную зону +03:00.
+#   Fallback на SQLite/embedded не реализован: SQL в db/init написан под MySQL 8.4,
+#   переписывать его ради Render не требуется.
+#
+# Первичная заливка схемы и данных во внешнюю MySQL (одноразово, до первого деплоя API):
+#   mysql -h <host> -P <port> -u <user> -p <db> < db/init/001-schema.sql
+#   mysql -h <host> -P <port> -u <user> -p <db> < db/init/003-my-seed.sql
+#   Автозапуска db/init на Render нет: в docker compose его выполняет
+#   /docker-entrypoint-initdb.d, а здесь нужен ручной запуск. API читает датасет из БД
+#   при старте процесса и на каждый запрос, поэтому миграцию и seed нужно применить до деплоя.
+#
+# Проксирование web -> api:
+#   docker/nginx.conf – шаблон с плейсхолдером __API_UPSTREAM__; docker/entrypoint.web.sh
+#   подставляет в него переменную API_UPSTREAM (по умолчанию http://api:8081 для compose).
+#   На Render задайте API_UPSTREAM=http://electik-api:8081 (внутренний адрес сервиса)
+#   или публичный https://electik-api.onrender.com. Значение вводится в панели (sync: false).
+#
+# Секретов в этом файле нет: DATABASE_DSN и API_UPSTREAM помечены sync: false.
+# Порт API: LISTEN_ADDR=:8081 совпадает с EXPOSE 8081 в Dockerfile.api и с upstream nginx.
+# На free-плане Render сервисы засыпают при простое: первый запрос может быть медленным.
+
+services:
+  - type: web
+    name: electik-api
+    runtime: docker
+    dockerfilePath: ./Dockerfile.api
+    dockerContext: .
+    plan: free
+    region: frankfurt
+    healthCheckPath: /healthz
+    envVars:
+      - key: LISTEN_ADDR
+        value: ":8081"
+      - key: DATABASE_DSN
+        sync: false
+
+  - type: web
+    name: electik-web
+    runtime: docker
+    dockerfilePath: ./Dockerfile.web
+    dockerContext: .
+    plan: free
+    region: frankfurt
+    healthCheckPath: /healthz
+    envVars:
+      - key: API_UPSTREAM
+        sync: false

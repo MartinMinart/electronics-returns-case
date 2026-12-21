@@ -1,6 +1,6 @@
 SET NAMES utf8mb4;
 
-CREATE TABLE dataset_metadata (
+CREATE TABLE IF NOT EXISTS dataset_metadata (
   id TINYINT NOT NULL PRIMARY KEY CHECK (id = 1),
   version VARCHAR(64) NOT NULL,
   as_of DATETIME NOT NULL,
@@ -11,12 +11,12 @@ CREATE TABLE dataset_metadata (
   source_hashes JSON NOT NULL
 ) ENGINE=InnoDB;
 
-CREATE TABLE suppliers (
+CREATE TABLE IF NOT EXISTS suppliers (
   id VARCHAR(32) PRIMARY KEY,
   name VARCHAR(255) NOT NULL
 ) ENGINE=InnoDB;
 
-CREATE TABLE supplier_policies (
+CREATE TABLE IF NOT EXISTS supplier_policies (
   id VARCHAR(32) PRIMARY KEY,
   supplier_id VARCHAR(32) NOT NULL,
   valid_from DATE NOT NULL,
@@ -33,7 +33,7 @@ CREATE TABLE supplier_policies (
   INDEX idx_policies_supplier_dates (supplier_id, valid_from, valid_to)
 ) ENGINE=InnoDB;
 
-CREATE TABLE return_lines (
+CREATE TABLE IF NOT EXISTS return_lines (
   id VARCHAR(32) PRIMARY KEY,
   return_id VARCHAR(32) NOT NULL,
   supplier_id VARCHAR(32) NOT NULL,
@@ -55,7 +55,7 @@ CREATE TABLE return_lines (
   INDEX idx_returns_customer (customer_id)
 ) ENGINE=InnoDB;
 
-CREATE TABLE supplier_returns (
+CREATE TABLE IF NOT EXISTS supplier_returns (
   id VARCHAR(32) PRIMARY KEY,
   supplier_id VARCHAR(32) NOT NULL,
   dispatched_at DATETIME NOT NULL,
@@ -64,7 +64,7 @@ CREATE TABLE supplier_returns (
   INDEX idx_supplier_returns_dispatched (dispatched_at, supplier_id)
 ) ENGINE=InnoDB;
 
-CREATE TABLE supplier_return_lines (
+CREATE TABLE IF NOT EXISTS supplier_return_lines (
   id VARCHAR(32) PRIMARY KEY,
   supplier_return_id VARCHAR(32) NOT NULL,
   return_line_id VARCHAR(32) NOT NULL,
@@ -73,7 +73,7 @@ CREATE TABLE supplier_return_lines (
   CONSTRAINT fk_allocation_return FOREIGN KEY (return_line_id) REFERENCES return_lines(id)
 ) ENGINE=InnoDB;
 
-CREATE TABLE return_events (
+CREATE TABLE IF NOT EXISTS return_events (
   delivery_id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   event_id VARCHAR(32) NOT NULL,
   allocation_id VARCHAR(32) NOT NULL,
@@ -90,7 +90,7 @@ CREATE TABLE return_events (
   INDEX idx_events_reversal (reverses_event_id)
 ) ENGINE=InnoDB;
 
-CREATE TABLE stock_movements (
+CREATE TABLE IF NOT EXISTS stock_movements (
   id VARCHAR(32) PRIMARY KEY,
   return_line_id VARCHAR(32) NOT NULL,
   quantity_delta INT NOT NULL,
@@ -102,7 +102,7 @@ CREATE TABLE stock_movements (
   INDEX idx_stock_observation (recorded_at, occurred_at)
 ) ENGINE=InnoDB;
 
-CREATE TABLE financial_entries (
+CREATE TABLE IF NOT EXISTS financial_entries (
   id VARCHAR(32) PRIMARY KEY,
   return_line_id VARCHAR(32) NOT NULL,
   type VARCHAR(32) NOT NULL,
@@ -112,7 +112,7 @@ CREATE TABLE financial_entries (
   INDEX idx_financial_line_time (return_line_id, occurred_at)
 ) ENGINE=InnoDB;
 
-CREATE TABLE shipments (
+CREATE TABLE IF NOT EXISTS shipments (
   id VARCHAR(32) PRIMARY KEY,
   supplier_id VARCHAR(32) NOT NULL,
   shipped_at DATETIME NOT NULL,

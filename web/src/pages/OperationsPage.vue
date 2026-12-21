@@ -141,7 +141,7 @@ const bySupplier = computed(() => [
           ></DataTable
         ><template #footer
           ><span class="small muted"
-            >Период определяется датой поступления. Часовой пояс — Москва.</span
+            >Период определяется датой поступления. Часовой пояс – Москва.</span
           ></template
         ></Panel
       ></template

@@ -7,6 +7,9 @@ const integer = new Intl.NumberFormat("ru-RU");
 export const money = (minor: number | null | undefined) =>
   minor == null ? "Нет данных" : currency.format(minor / 100);
 export const number = (value: number) => integer.format(value);
+const decimal = new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 1 });
+export const percent = (value: number | null | undefined) =>
+  value == null ? "н/д" : `${decimal.format(value)}%`;
 export const date = (value: string | null | undefined) =>
   !value
     ? "Нет данных"

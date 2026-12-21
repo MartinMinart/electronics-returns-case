@@ -4,6 +4,7 @@ import type {
   Meta,
   OperationsReport,
   ReturnDetail,
+  ReturnsPriorityReport,
   ReturnRow,
 } from "./types";
 
@@ -22,3 +23,14 @@ export const fetchReturns = (
   );
 export const fetchReturn = (id: string) =>
   get<ReturnDetail>(`/returns/${encodeURIComponent(id)}`);
+export const fetchReturnsPriority = (
+  from: string,
+  to: string,
+  supplierId: string,
+  signal?: AbortSignal,
+) =>
+  get<ReturnsPriorityReport>(
+    "/returns-priority",
+    { from, to, supplier_id: supplierId },
+    signal,
+  );

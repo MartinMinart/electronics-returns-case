@@ -1,0 +1,121 @@
+# Журнал прогресса
+
+Записи по этапам плана. Локально ничего не запускалось: Docker и Go не установлены, проверка в Codespaces. Статические проверки отмечены отдельно.
+
+## Этап 1. База
+
+**Сделано.** Собран каркас стенда: MySQL 8.4, схема из 10 таблиц, Go API, Vue 3 + Vite + TypeScript, nginx, Docker Compose.
+API отдаёт `/api/meta`, `/api/snapshot`, `/api/operations`, `/api/returns`, `/api/returns/{id}`, `/healthz`; UI включает реестр возвратов и операционные показатели.
+
+**Проверки.** Не запускалось локально (нет Docker и Go), проверка в Codespaces: `docker compose down -v && docker compose up --build`, `go test ./internal/service/...`, `npm --prefix web run build`.
+Статически: в `db/init/001-schema.sql` 10 таблиц; состав сервисов совпадает с `compose.yaml`.
+
+**Изменено.** `compose.yaml`, `Dockerfile.api`, `Dockerfile.web`, `cmd/server/main.go`, `internal/domain`, `internal/repository`, `internal/httpapi`, `internal/service`, каркас `web/`.
+
+**Создано.** Базовые файлы стенда; сид этого этапа позже заменён на `003-my-seed.sql`.
+
+**Известно.** `assessment` в `compose.yaml` – техническое имя БД и DSN, не бренд.
+`db/init` применяется только на пустом volume; после правок схемы или сида нужен `down -v`.
+
+**Следующий шаг.** Ребренд «Электик» (этап 2).
+
+## Этап 2. Ребренд «Электик»
+
+**Сделано.** Добавлен `web/src/assets/electik.svg`; старый логотип удалён; `AppShell.vue` использует новый логотип, `document.title` и `aria-label` с «Электик».
+`go.mod` переведён на `module electik.local/returns`, импорты в `.go` обновлены; README и ANSWER переписаны под «Электик».
+
+**Проверки.** Статически: grep не находит `assessment.local/returns`; старый логотип отсутствует (в `git status` видно удаление файла логотипа); SVG разобран как XML.
+Не запускалось локально (нет Docker и Go), проверка в Codespaces: `npm --prefix web run build`.
+
+**Изменено.** `go.mod`, импорты Go, `web/src/layouts/AppShell.vue`, страницы UI, `README.md`, `docs/ANSWER.md`.
+
+**Создано.** `web/src/assets/electik.svg`.
+
+**Известно.** Модуль называется `electik.local/returns`; техническое имя `assessment` в `compose.yaml` оставлено.
+
+**Следующий шаг.** Новый электронный сид (этап 3).
+
+## Этап 3. Сид
+
+**Сделано.** `db/init/003-my-seed.sql` заменил `002-seed.sql`: все 10 таблиц в порядке внешних ключей, `COMMIT;` в конце.
+8 поставщиков `SUP-A…SUP-H`, 12 электронных товаров, метаданные `electronics-1.0.0`, `as_of = 2026-09-30 23:59:59`, `Europe/Moscow`.
+
+**Проверки.** Статически: в `db/init/` два файла – `001-schema.sql` и `003-my-seed.sql`; INSERT идут в FK-порядке; строк по таблицам 1/8/9/342/190/190/382/570/16/1056.
+Не запускалось локально (нет Docker и Go), проверка в Codespaces: `docker compose down -v && docker compose up --build` и сверка `/api/snapshot`.
+
+**Изменено.** `db/init/` – удалён `002-seed.sql`, обновлена схема `001-schema.sql`.
+
+**Создано.** `db/init/003-my-seed.sql`.
+
+**Известно.** Сентябрь: 241 posted-строка возврата, 240 разных `return_id` (у R-110 строки RL-110 и RL-110-B); 28 сырых `rejected` после среза и дедупликации дают 24.
+Склад: 160 позиций на 2 400 000 ₽; 135 – сентябрь, 25 – июнь–август; 25 старше 30 дней на 363 065,71 ₽.
+
+**Следующий шаг.** Обновить документы (этап 4).
+
+## Этап 4. Документы
+
+**Сделано.** `README.md` и `docs/ANSWER.md` переписаны под «Электик»: цифры сентября 2026, разбор знаменателя 24/130 против 24/240, первые два дня, первое решение и рискованное предположение.
+Создан `docs/CONTEXT.md`: бизнес-контекст, текущее состояние, структура таблиц, контрольные цифры, что проверить в Codespaces.
+
+**Проверки.** Статически: цифры 240/130/24/160/2 400 000 совпадают между README, ANSWER и CONTEXT; длинное тире (U+2014) не используется; старый бренд не найден.
+Команды не запускались; проверка документальная.
+
+**Изменено.** `README.md`, `docs/ANSWER.md`.
+
+**Создано.** `docs/CONTEXT.md`.
+
+**Известно.** `docs/API.md` и `docs/SPEC.md` на этом этапе не создавались: каталог `docs/` появился на этапе 6.
+
+**Следующий шаг.** Страница «Возвраты» и API приоритета (этап 5).
+
+## Этап 5. Страница «Возвраты»
+
+**Сделано.** Добавлен `GET /api/returns-priority?from=&to=&supplier_id=`: расчёт в `internal/service/priority.go`, метрики, корзины возраста, причины отказов, 137 приоритетных случаев.
+Добавлена страница `web/src/pages/PriorityReturnsPage.vue` на `/returns-priority`, пункт «Возвраты» в сайдбаре, график возраста и причин отказов, `FilterBar`.
+`docker/nginx.conf` параметризован через `__API_UPSTREAM__`; `docker/entrypoint.web.sh` подставляет `API_UPSTREAM` (по умолчанию `http://api:8081`); `Dockerfile.web` переведён на entrypoint.
+
+**Проверки.** Статически: в `internal/service/priority_test.go` 13 функций `TestPriority...` (10 расчётных и 3 инварианта), в `internal/httpapi/server_test.go` 7 функций; маршрут `/returns-priority` есть в `web/src/router/index.ts`; плейсхолдер `__API_UPSTREAM__` есть в `docker/nginx.conf` и `docker/entrypoint.web.sh`.
+Не запускалось локально (нет Docker и Go), проверка в Codespaces: `go test ./internal/service/...`, `npm --prefix web run build`, `GET /api/returns-priority?from=2026-09-01&to=2026-09-30`.
+
+**Изменено.** `internal/httpapi/server.go`, `internal/repository/mysql.go`, `internal/service/register.go`, `internal/service/filter.go`, `web/src/router/index.ts`, `web/src/layouts/AppShell.vue`, `web/src/api/`, страницы UI, `docker/nginx.conf`, `Dockerfile.web`.
+
+**Создано.** `internal/service/priority.go`, `internal/service/priority_test.go`, `web/src/pages/PriorityReturnsPage.vue`, `docker/entrypoint.web.sh`.
+
+**Известно.** Ожидаемые цифры сентября: решения 125/241 = 51,9%, отказы 18,5% от отправок и 10% от возвратов, корзины 135/4/19/2, `cases.length = 137` (23 `rejected` и 1 `partial` исключены из списка).
+Складской срез не зависит от периода, только от поставщика; стартовый период страницы – сентябрь 2026.
+
+**Следующий шаг.** Публикация и мета (этап 6).
+
+## Этап 6. Публикация и мета
+
+**Сделано.** `render.yaml`: два сервиса `type: web` (`electik-api`, `electik-web`), `runtime: docker`, план `free`, регион `frankfurt`, `/healthz`, `DATABASE_DSN` и `API_UPSTREAM` с `sync: false`.
+Фавикон `web/public/favicon.svg`, превью `web/public/og-image.svg` 1200×630, Open Graph и Twitter в `web/index.html`, `web/public/robots.txt`, `noindex, nofollow` и `X-Robots-Tag`.
+Добавлены CI (`.github/workflows/ci.yml`), `LICENSE` (MIT), `.env.example`, `web/package-lock.json`; `web/src/assets/electik-mark.svg` синхронизирован с `favicon.svg`.
+
+**Проверки.** Статически: `favicon.svg`, `og-image.svg`, `electik.svg` и `electik-mark.svg` разобраны как XML; grep подтвердил `og:image`, `twitter:card`, `Disallow: /`, `noindex, nofollow`, `X-Robots-Tag`; CI содержит `go vet ./...`, `go test ./...`, `npm ci`, `npm run build`.
+Не запускалось локально (нет Docker и Go), проверка в Codespaces и GitHub Actions; CI-прогон не выполнялся.
+
+**Изменено.** `web/index.html`, `docker/nginx.conf`.
+
+**Создано.** `render.yaml`, `web/public/favicon.svg`, `web/public/og-image.svg`, `web/public/robots.txt`, `web/src/assets/electik-mark.svg`, `.github/workflows/ci.yml`, `LICENSE`, `.env.example`, `docs/API.md`, `docs/SPEC.md`, `docs/DECISIONS.md`, `docs/PLAN.md`, `docs/PROGRESS.md`, `docs/AGENTS.md`, `internal/httpapi/server_test.go`.
+
+**Известно.** `docs/API.md` описывает 7 маршрутов, коды и формат ошибок; `docs/SPEC.md` – стек, 10 таблиц, правила расчёта и критерии приёмки. `docs/DECISIONS.md` содержит ADR-1…ADR-7, `docs/PLAN.md` – этапы 1–6, `docs/PROGRESS.md` – журнал по ним, `docs/AGENTS.md` – правила работы.
+Telegram, WhatsApp, Facebook и X не показывают SVG в `og:image`: нужен PNG 1200×630 и абсолютный URL; пока указан `/og-image.svg`.
+На Render нет managed MySQL на free-плане: `db/init` заливается во внешнюю MySQL вручную.
+
+**Следующий шаг.** Подготовить PNG для `og:image`, применить Blueprint и дождаться зелёного CI.
+
+## Состояние на 2026-12-21
+
+Осталось:
+- применить Render Blueprint `render.yaml`: поднять внешнюю MySQL 8.4, залить `db/init/001-schema.sql` и `db/init/003-my-seed.sql`, задать `DATABASE_DSN` и `API_UPSTREAM`, проверить `/healthz` и `/api/returns-priority`;
+- заменить `og:image` и `twitter:image` на PNG 1200×630 с абсолютным URL (сейчас SVG `/og-image.svg`);
+- получить зелёный CI-прогон `.github/workflows/ci.yml`;
+
+Не проверено:
+- локально не запускались `docker`, `go`, `npm`, `mysql` и тесты: нет Docker и Go, проверка в Codespaces;
+- не выполнены `docker compose down -v && docker compose up --build`, `go test ./internal/service/...`, `go vet ./...`, `npm --prefix web run build`;
+- не сверены на живых данных ожидаемые 240/130/24/160/2 400 000, 25 позиций на 363 065,71 ₽, корзины 135/4/19/2, `cases.length = 137`;
+- не проверены UI, графики и шрифты в браузере;
+- не проверены деплой на Render, доступность внешней MySQL и заголовки на публичном домене;
+- PNG для `og:image` не подготовлен.

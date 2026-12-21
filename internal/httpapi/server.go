@@ -8,8 +8,8 @@ import (
 	"strconv"
 	"time"
 
-	"assessment.local/returns/internal/domain"
-	"assessment.local/returns/internal/service"
+	"electik.local/returns/internal/domain"
+	"electik.local/returns/internal/service"
 )
 
 type Source interface {
@@ -33,6 +33,7 @@ func New(source Source) http.Handler {
 	})
 	mux.HandleFunc("GET /api/meta", s.withDataset(s.meta))
 	mux.HandleFunc("GET /api/operations", s.withDataset(s.operationReport))
+	mux.HandleFunc("GET /api/returns-priority", s.withDataset(s.priorityReport))
 	mux.HandleFunc("GET /api/returns", s.withDataset(s.returnList))
 	mux.HandleFunc("GET /api/returns/{id}", s.withDataset(s.returnDetail))
 	mux.HandleFunc("GET /api/snapshot", s.withDataset(func(w http.ResponseWriter, r *http.Request, data domain.Dataset) { writeJSON(w, http.StatusOK, data) }))
@@ -83,6 +84,15 @@ func (s *Server) operationReport(w http.ResponseWriter, r *http.Request, data do
 		return
 	}
 	writeJSON(w, http.StatusOK, service.NewOperations(service.DatasetSource(data)).Report(filter))
+}
+
+func (s *Server) priorityReport(w http.ResponseWriter, r *http.Request, data domain.Dataset) {
+	filter, err := s.filter(r, data.Manifest)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, service.NewPriority(service.DatasetSource(data)).Report(filter))
 }
 
 func (s *Server) returnList(w http.ResponseWriter, r *http.Request, data domain.Dataset) {
