@@ -255,7 +255,11 @@ func (p *Priority) Report(filter Filter) PriorityReport {
 		if row.Status == "accepted" || row.Status == "rejected" || row.Status == "partial" {
 			continue
 		}
-		reasonKey, reasonLabel, nextAction := priorityReason(row, age)
+		status := row.Status
+		if status == "on_warehouse" {
+			status = "pending"
+		}
+		reasonKey, reasonLabel, nextAction := priorityReason(status, age)
 		report.Cases = append(report.Cases, PriorityCase{
 			ID:           row.ID,
 			ReturnID:     row.ReturnID,
@@ -265,7 +269,7 @@ func (p *Priority) Report(filter Filter) PriorityReport {
 			Quantity:     row.StockQuantity,
 			AmountMinor:  row.StockValueMinor,
 			AgeDays:      age,
-			Status:       row.Status,
+			Status:       status,
 			Reason:       reasonKey,
 			ReasonLabel:  reasonLabel,
 			NextAction:   nextAction,
@@ -284,11 +288,11 @@ func (p *Priority) Report(filter Filter) PriorityReport {
 	return report
 }
 
-func priorityReason(row ReturnRow, age int) (string, string, string) {
+func priorityReason(status string, age int) (string, string, string) {
 	if age > 90 {
 		return "old", "Не решён более 90 дней", "Разобрать в первую очередь: вернуть поставщику или списать"
 	}
-	if row.Status == "pending" {
+	if status == "pending" {
 		return "pending", "Ожидает ответа поставщика", "Запросить статус у поставщика"
 	}
 	return "not_sent", "Не отправлен поставщику", "Принять решение: вернуть поставщику или списать"

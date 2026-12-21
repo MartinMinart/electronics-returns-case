@@ -6,6 +6,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
+	"net/url"
+	"strings"
 	"time"
 
 	"electik.local/returns/internal/domain"
@@ -14,13 +17,67 @@ import (
 
 type MySQL struct{ db *sql.DB }
 
-func OpenMySQL(ctx context.Context, dsn string) (*MySQL, error) {
-	if dsn == "" {
-		return nil, errors.New("DATABASE_DSN is required")
+func parseDatabaseConfig(dsn string) (*mysql.Config, error) {
+	if strings.HasPrefix(dsn, "mysql://") || strings.HasPrefix(dsn, "mysqls://") {
+		uri, err := url.Parse(dsn)
+		if err != nil || uri.User == nil {
+			return nil, errors.New("invalid DATABASE_DSN")
+		}
+		port := uri.Port()
+		address := uri.Host
+		if port == "" {
+			address = net.JoinHostPort(uri.Hostname(), "3306")
+		}
+		database, err := url.PathUnescape(strings.TrimPrefix(uri.EscapedPath(), "/"))
+		if err != nil {
+			return nil, errors.New("invalid DATABASE_DSN")
+		}
+		password, _ := uri.User.Password()
+		config := &mysql.Config{
+			User:   uri.User.Username(),
+			Passwd: password,
+			Net:    "tcp",
+			Addr:   address,
+			DBName: database,
+		}
+		params := uri.Query()
+		sslMode := strings.ToLower(params.Get("ssl-mode"))
+		if sslMode == "" {
+			sslMode = strings.ToLower(params.Get("sslmode"))
+		}
+		if sslMode == "" {
+			sslMode = strings.ToLower(params.Get("ssl"))
+		}
+		for _, key := range []string{"ssl-mode", "sslmode", "ssl", "tls"} {
+			params.Del(key)
+		}
+		if uri.Scheme == "mysqls" || sslMode == "required" || sslMode == "true" || sslMode == "verify-ca" || sslMode == "verify-full" || sslMode == "verify_identity" {
+			config.TLSConfig = "skip-verify"
+		}
+		if len(params) > 0 {
+			config.Params = map[string]string{}
+			for key, values := range params {
+				if len(values) > 0 {
+					config.Params[key] = values[len(values)-1]
+				}
+			}
+		}
+		return config, nil
 	}
 	config, err := mysql.ParseDSN(dsn)
 	if err != nil {
 		return nil, errors.New("invalid DATABASE_DSN")
+	}
+	return config, nil
+}
+
+func OpenMySQL(ctx context.Context, dsn string) (*MySQL, error) {
+	if dsn == "" {
+		return nil, errors.New("DATABASE_DSN is required")
+	}
+	config, err := parseDatabaseConfig(dsn)
+	if err != nil {
+		return nil, err
 	}
 	config.ParseTime = true
 	config.Loc = time.FixedZone("Europe/Moscow", 3*60*60)

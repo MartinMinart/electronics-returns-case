@@ -13,6 +13,8 @@
 #   DATABASE_DSN задаётся вручную в панели Render (sync: false), формат DSN драйвера
 #   go-sql-driver/mysql:
 #     user:password@tcp(host:3306)/database?tls=true
+#   Формат URI Aiven также поддерживается:
+#     mysql://user:password@host:port/database?ssl-mode=REQUIRED
 #   Параметры parseTime и time_zone='+03:00' код выставляет сам (internal/repository/mysql.go);
 #   провайдер должен поддерживать utf8mb4_0900_bin и сессионную зону +03:00.
 #   Fallback на SQLite/embedded не реализован: SQL в db/init написан под MySQL 8.4,
