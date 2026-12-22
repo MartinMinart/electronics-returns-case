@@ -28,7 +28,7 @@ func main() {
 		return
 	}
 	initial, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	source, err := repository.OpenMySQL(initial, os.Getenv("DATABASE_DSN"))
+	source, err := repository.OpenPostgres(initial, os.Getenv("DATABASE_DSN"))
 	if err != nil {
 		cancel()
 		log.Fatal(err)
@@ -54,7 +54,7 @@ func main() {
 			log.Printf("shutdown: %v", err)
 		}
 	}()
-	log.Printf("listening on %s; MySQL dataset %s", address, data.Manifest.Version)
+	log.Printf("listening on %s; PostgreSQL dataset %s", address, data.Manifest.Version)
 	if err := server.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		log.Fatal(err)
 	}

@@ -2,30 +2,32 @@
 #
 # Состав:
 #   - electik-api: Go API (Dockerfile.api, бинарь /app/server), слушает :8081,
-#     healthcheck /healthz (проверяет соединение с MySQL), план free, регион frankfurt;
+#     healthcheck /healthz (проверяет соединение с PostgreSQL), план free, регион frankfurt;
 #   - electik-web: статика Vue за nginx (Dockerfile.web), слушает :8080,
 #     проксирует /api/ и /healthz на API; план free, регион frankfurt.
 #
-# MySQL:
-#   Managed MySQL в Blueprint Render на плане free недоступен (в free-плане Blueprint
-#   доступен только Postgres). Поэтому API подключается к внешней MySQL 8.4
-#   (например, PlanetScale, Aiven, Railway или собственный сервер).
-#   DATABASE_DSN задаётся вручную в панели Render (sync: false), формат DSN драйвера
-#   go-sql-driver/mysql:
-#     user:password@tcp(host:3306)/database?tls=true
-#   Формат URI Aiven также поддерживается:
-#     mysql://user:password@host:port/database?ssl-mode=REQUIRED
-#   Параметры parseTime и time_zone='+03:00' код выставляет сам (internal/repository/mysql.go);
-#   провайдер должен поддерживать utf8mb4_0900_bin и сессионную зону +03:00.
-#   Fallback на SQLite/embedded не реализован: SQL в db/init написан под MySQL 8.4,
-#   переписывать его ради Render не требуется.
+# PostgreSQL:
+#   API подключается к внешней PostgreSQL 16 (Aiven free, также подойдут Neon,
+#   Supabase или собственный сервер). Встроенный Render Postgres на free-плане
+#   живёт ограниченное время, поэтому выбран внешний провайдер.
+#   Aiven free PostgreSQL: нет ограничения по времени жизни, диск 1 GB, бэкапы не делаются;
+#   для учебного датасета (10 таблиц, около 2800 строк) этого достаточно.
+#   DATABASE_DSN задаётся вручную в панели Render (sync: false), драйвер lib/pq
+#   понимает оба формата:
+#     postgres://user:password@host:port/database?sslmode=require
+#     host=... port=... user=... password=... dbname=... sslmode=require
+#   Для Aiven используйте sslmode=require; если sslmode не указан в URI,
+#   код (internal/repository/postgres.go) сам выставляет require и connect_timeout=5.
+#   Время в колонках TIMESTAMP хранится в московском локальном времени и
+#   форматируется в RFC3339 с +03:00 без преобразования зоны.
+#   Fallback на SQLite/embedded не реализован.
 #
-# Первичная заливка схемы и данных во внешнюю MySQL (одноразово, до первого деплоя API):
-#   mysql -h <host> -P <port> -u <user> -p <db> < db/init/001-schema.sql
-#   mysql -h <host> -P <port> -u <user> -p <db> < db/init/003-my-seed.sql
-#   Автозапуска db/init на Render нет: в docker compose его выполняет
+# Первичная заливка схемы и данных в Aiven PostgreSQL (одноразово, до первого деплоя API):
+#   psql "postgres://user:password@host:port/database?sslmode=require" -f db/init/001-schema.sql
+#   psql "postgres://user:password@host:port/database?sslmode=require" -f db/init/003-my-seed.sql
+#   Автозапуска db/init в Aiven нет: в docker compose его выполняет
 #   /docker-entrypoint-initdb.d, а здесь нужен ручной запуск. API читает датасет из БД
-#   при старте процесса и на каждый запрос, поэтому миграцию и seed нужно применить до деплоя.
+#   при старте процесса и на каждый запрос, поэтому схему и seed нужно применить до деплоя.
 #
 # Проксирование web -> api:
 #   docker/nginx.conf – шаблон с плейсхолдером __API_UPSTREAM__; docker/entrypoint.web.sh

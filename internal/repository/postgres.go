@@ -6,108 +6,133 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net"
 	"net/url"
 	"strings"
 	"time"
 
 	"electik.local/returns/internal/domain"
-	"github.com/go-sql-driver/mysql"
+	"github.com/lib/pq"
 )
 
-type MySQL struct{ db *sql.DB }
+type Postgres struct{ db *sql.DB }
 
-func parseDatabaseConfig(dsn string) (*mysql.Config, error) {
-	if strings.HasPrefix(dsn, "mysql://") || strings.HasPrefix(dsn, "mysqls://") {
+// parseDatabaseConfig приводит DATABASE_DSN к строке подключения lib/pq.
+// Поддерживаются URI postgres://user:pass@host:port/db (sslmode в query) и key=value.
+func parseDatabaseConfig(dsn string) (string, error) {
+	dsn = strings.TrimSpace(dsn)
+	if dsn == "" {
+		return "", errors.New("invalid DATABASE_DSN")
+	}
+	if strings.Contains(dsn, "://") {
 		uri, err := url.Parse(dsn)
-		if err != nil || uri.User == nil {
-			return nil, errors.New("invalid DATABASE_DSN")
+		if err != nil || (uri.Scheme != "postgres" && uri.Scheme != "postgresql") || uri.User == nil || uri.Hostname() == "" {
+			return "", errors.New("invalid DATABASE_DSN")
 		}
-		port := uri.Port()
-		address := uri.Host
-		if port == "" {
-			address = net.JoinHostPort(uri.Hostname(), "3306")
+		if strings.TrimPrefix(uri.Path, "/") == "" {
+			return "", errors.New("invalid DATABASE_DSN")
 		}
-		database, err := url.PathUnescape(strings.TrimPrefix(uri.EscapedPath(), "/"))
+		query := uri.Query()
+		if query.Get("sslmode") == "" {
+			query.Set("sslmode", "require")
+		}
+		uri.RawQuery = query.Encode()
+		config, err := pq.ParseURL(uri.String())
 		if err != nil {
-			return nil, errors.New("invalid DATABASE_DSN")
+			return "", errors.New("invalid DATABASE_DSN")
 		}
-		password, _ := uri.User.Password()
-		config := &mysql.Config{
-			User:   uri.User.Username(),
-			Passwd: password,
-			Net:    "tcp",
-			Addr:   address,
-			DBName: database,
-		}
-		params := uri.Query()
-		sslMode := strings.ToLower(params.Get("ssl-mode"))
-		if sslMode == "" {
-			sslMode = strings.ToLower(params.Get("sslmode"))
-		}
-		if sslMode == "" {
-			sslMode = strings.ToLower(params.Get("ssl"))
-		}
-		for _, key := range []string{"ssl-mode", "sslmode", "ssl", "tls"} {
-			params.Del(key)
-		}
-		if uri.Scheme == "mysqls" || sslMode == "required" || sslMode == "true" || sslMode == "verify-ca" || sslMode == "verify-full" || sslMode == "verify_identity" {
-			config.TLSConfig = "skip-verify"
-		}
-		if len(params) > 0 {
-			config.Params = map[string]string{}
-			for key, values := range params {
-				if len(values) > 0 {
-					config.Params[key] = values[len(values)-1]
-				}
-			}
-		}
-		return config, nil
+		return withDefaultTimeout(config), nil
 	}
-	config, err := mysql.ParseDSN(dsn)
-	if err != nil {
-		return nil, errors.New("invalid DATABASE_DSN")
+	if err := validateKeyValueDSN(dsn); err != nil {
+		return "", err
 	}
-	return config, nil
+	return withDefaultTimeout(dsn), nil
 }
 
-func OpenMySQL(ctx context.Context, dsn string) (*MySQL, error) {
-	if dsn == "" {
+func withDefaultTimeout(dsn string) string {
+	if strings.Contains(dsn, "connect_timeout=") {
+		return dsn
+	}
+	return dsn + " connect_timeout=5"
+}
+
+func validateKeyValueDSN(dsn string) error {
+	keys := make(map[string]bool)
+	for i := 0; i < len(dsn); {
+		for i < len(dsn) && (dsn[i] == ' ' || dsn[i] == '\t' || dsn[i] == '\n' || dsn[i] == '\r') {
+			i++
+		}
+		if i >= len(dsn) {
+			break
+		}
+		start := i
+		for i < len(dsn) && dsn[i] != '=' && dsn[i] != ' ' && dsn[i] != '\t' && dsn[i] != '\'' {
+			i++
+		}
+		key := dsn[start:i]
+		if key == "" || i >= len(dsn) || dsn[i] != '=' {
+			return errors.New("invalid DATABASE_DSN")
+		}
+		i++
+		if i < len(dsn) && dsn[i] == '\'' {
+			i++
+			for {
+				if i >= len(dsn) {
+					return errors.New("invalid DATABASE_DSN")
+				}
+				if dsn[i] == '\\' {
+					i += 2
+					continue
+				}
+				if dsn[i] == '\'' {
+					i++
+					break
+				}
+				i++
+			}
+		} else {
+			for i < len(dsn) && dsn[i] != ' ' && dsn[i] != '\t' && dsn[i] != '\n' && dsn[i] != '\r' {
+				i++
+			}
+		}
+		keys[key] = true
+	}
+	if keys["host"] || keys["hostaddr"] || keys["dbname"] {
+		return nil
+	}
+	return errors.New("invalid DATABASE_DSN")
+}
+
+func OpenPostgres(ctx context.Context, dsn string) (*Postgres, error) {
+	if strings.TrimSpace(dsn) == "" {
 		return nil, errors.New("DATABASE_DSN is required")
 	}
 	config, err := parseDatabaseConfig(dsn)
 	if err != nil {
 		return nil, err
 	}
-	config.ParseTime = true
-	config.Loc = time.FixedZone("Europe/Moscow", 3*60*60)
-	config.Timeout, config.ReadTimeout, config.WriteTimeout = 5*time.Second, 5*time.Second, 5*time.Second
-	if config.Params == nil {
-		config.Params = map[string]string{}
-	}
-	config.Params["time_zone"] = "'+03:00'"
-	connector, err := mysql.NewConnector(config)
+	db, err := sql.Open("postgres", config)
 	if err != nil {
-		return nil, fmt.Errorf("open MySQL: %w", err)
+		return nil, fmt.Errorf("open PostgreSQL: %w", err)
 	}
-	db := sql.OpenDB(connector)
 	db.SetMaxOpenConns(10)
 	db.SetMaxIdleConns(5)
 	db.SetConnMaxLifetime(3 * time.Minute)
 	if err := db.PingContext(ctx); err != nil {
 		db.Close()
-		return nil, fmt.Errorf("connect MySQL: %w", err)
+		return nil, fmt.Errorf("connect PostgreSQL: %w", err)
 	}
-	return &MySQL{db: db}, nil
+	return &Postgres{db: db}, nil
 }
 
-func (m *MySQL) Close() error                   { return m.db.Close() }
-func (m *MySQL) Ping(ctx context.Context) error { return m.db.PingContext(ctx) }
+func (p *Postgres) Close() error                   { return p.db.Close() }
+func (p *Postgres) Ping(ctx context.Context) error { return p.db.PingContext(ctx) }
 
+// Колонки TIMESTAMP хранят московское локальное время (как в сиде), поэтому
+// форматируем их без преобразования зоны и добавляем смещение +03:00.
 func sqlTimestamp(column string) string {
-	return "DATE_FORMAT(" + column + ", '%Y-%m-%dT%H:%i:%s+03:00')"
+	return "TO_CHAR(" + column + ", 'YYYY-MM-DD\"T\"HH24:MI:SS\"+03:00\"')"
 }
-func sqlDate(column string) string { return "DATE_FORMAT(" + column + ", '%Y-%m-%d')" }
+func sqlDate(column string) string { return "TO_CHAR(" + column + ", 'YYYY-MM-DD')" }
 
 func readRows[T any](ctx context.Context, tx *sql.Tx, query string, scan func(*sql.Rows) (T, error)) ([]T, error) {
 	rows, err := tx.QueryContext(ctx, query)
@@ -126,15 +151,15 @@ func readRows[T any](ctx context.Context, tx *sql.Tx, query string, scan func(*s
 	return result, rows.Err()
 }
 
-func (m *MySQL) Read(ctx context.Context) (domain.Dataset, error) {
+func (p *Postgres) Read(ctx context.Context) (domain.Dataset, error) {
 	var data domain.Dataset
-	tx, err := m.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
+	tx, err := p.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
 	if err != nil {
 		return data, err
 	}
 	defer tx.Rollback()
 	var hashes []byte
-	err = tx.QueryRowContext(ctx, "SELECT version, "+sqlTimestamp("as_of")+", timezone, currency, "+sqlDate("default_from")+", "+sqlDate("default_to")+", source_hashes FROM dataset_metadata WHERE id = 1").Scan(&data.Manifest.Version, &data.Manifest.AsOf, &data.Manifest.Timezone, &data.Manifest.Currency, &data.Manifest.From, &data.Manifest.To, &hashes)
+	err = tx.QueryRowContext(ctx, "SELECT version, "+sqlTimestamp("as_of")+", timezone, currency, "+sqlDate("default_from")+", "+sqlDate("default_to")+", source_hashes FROM dataset_metadata WHERE id = $1", 1).Scan(&data.Manifest.Version, &data.Manifest.AsOf, &data.Manifest.Timezone, &data.Manifest.Currency, &data.Manifest.From, &data.Manifest.To, &hashes)
 	if err != nil {
 		return data, fmt.Errorf("read dataset metadata: %w", err)
 	}

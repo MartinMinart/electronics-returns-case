@@ -44,7 +44,7 @@
 
 ```text
 cmd/server/          точка входа API и healthcheck
-internal/            домен, расчёты, HTTP API, чтение MySQL
+internal/            домен, расчёты, HTTP API, чтение PostgreSQL
 db/init/             схема и синтетический сид
 docker/              nginx и entrypoint
 web/                 Vue 3 + Vite: страницы, API-клиент, стили
@@ -66,21 +66,29 @@ docker compose up --build
 
 - `web` – 8080 (http://localhost:8080), отдаёт статику и проксирует `/api/` и `/healthz` на `api`;
 - `api` – слушает 8081 внутри Docker-сети, наружу порт не публикуется; API доступен через `web` по `/api/`;
-- `mysql` – 3307 на `127.0.0.1` (внутри сети `db:3306`).
+- `db` (PostgreSQL) – 5433 на `127.0.0.1` (внутри сети `db:5432`).
 
 Переменные окружения:
 
-- `DATABASE_DSN` – строка подключения API к MySQL;
+- `DATABASE_DSN` – строка подключения API к PostgreSQL: `postgres://user:pass@host:port/db?sslmode=require` (Aiven) или `host=... port=... user=... password=... dbname=... sslmode=disable` (локально);
 - `LISTEN_ADDR` – адрес и порт API (в compose `:8081`);
-- `MYSQL_*` – `MYSQL_DATABASE`, `MYSQL_USER`, `MYSQL_PASSWORD`, `MYSQL_ROOT_PASSWORD` для контейнера БД;
-- `MYSQL_PORT`, `APP_PORT` – необязательные хостовые порты.
+- `POSTGRES_*` – `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD` для контейнера БД;
+- `PG_PORT`, `APP_PORT` – необязательные хостовые порты.
 
-Скрипты из `db/init/` (`001-schema.sql` и `003-my-seed.sql`) применяются MySQL только при пустом volume. Чтобы пересоздать базу:
+Скрипты из `db/init/` (`001-schema.sql` и `003-my-seed.sql`) контейнер `postgres:16-alpine` применяет только при пустом volume. Чтобы пересоздать базу:
 
 ```bash
 docker compose down -v
 docker compose up --build
 ```
+
+Счётчики строк после инициализации:
+
+```bash
+docker compose exec db psql -U assessment -d assessment -c "SELECT (SELECT count(*) FROM return_lines) AS return_lines, (SELECT count(*) FROM suppliers) AS suppliers, (SELECT count(*) FROM return_events) AS return_events, (SELECT count(*) FROM stock_movements) AS stock_movements, (SELECT count(*) FROM financial_entries) AS financial_entries, (SELECT count(*) FROM shipments) AS shipments;"
+```
+
+Ожидается 342 / 8 / 382 / 570 / 16 / 1056.
 
 ## Проверка
 
@@ -90,7 +98,7 @@ go test ./...
 npm --prefix web run build
 ```
 
-`go test ./...` не требует MySQL: тесты `internal/service` и `internal/httpapi` работают на встроенных фикстурах. `npm run build` проверяет типы через `vue-tsc` и собирает статику в `web/dist`.
+`go test ./...` не требует PostgreSQL: тесты `internal/service` и `internal/httpapi` работают на встроенных фикстурах, тесты `internal/repository` проверяют разбор DSN и синтаксис запросов без подключения к базе (всего 32 теста). Перед первым прогоном в Codespaces выполните `go mod tidy`. `npm run build` проверяет типы через `vue-tsc` и собирает статику в `web/dist`.
 
 Полная пересборка стенда:
 
@@ -103,8 +111,8 @@ docker compose up --build
 
 ## Ограничения
 
-- Managed MySQL на free-плане Render Blueprint недоступен: `render.yaml` ждёт внешнюю базу, а `DATABASE_DSN` и `API_UPSTREAM` помечены `sync: false`.
-- Схема и сид применяются только при пустом volume MySQL. Повторный `up` без `down -v` базу не пересоздаёт.
+- Managed PostgreSQL на free-плане Render живёт ограниченное время, а managed MySQL на free-плане Render Blueprint недоступен, поэтому `render.yaml` ждёт внешнюю PostgreSQL 16 (Aiven free: без ограничения по времени, диск 1 GB), а `DATABASE_DSN` и `API_UPSTREAM` помечены `sync: false`.
+- Схема и сид применяются только при пустом volume PostgreSQL. Повторный `up` без `down -v` базу не пересоздаёт.
 - Стенд закрыт от индексации: `robots.txt`, `noindex` и `X-Robots-Tag`. Перед публикацией в портфолио их нужно убрать.
 - Превью ссылки в Telegram, WhatsApp и X не появится: SVG из `og:image` они не показывают, нужен PNG 1200×630 и абсолютный URL.
 - Авторизации нет, все эндпоинты только на чтение.
