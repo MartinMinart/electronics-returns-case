@@ -1,6 +1,6 @@
 # Контекст проекта «Электик»
 
-Дата: 2026-12-21. Режим: только чтение и правка файлов; ничего не запускалось (ни docker, ни go, ни mysql, ни npm).
+Дата: 2026-12-22. Режим: только чтение и правка файлов; ничего не запускалось (ни docker, ни go, ни psql, ни npm).
 
 ## Бизнес-контекст
 
@@ -17,20 +17,21 @@
 - Стенд закрыт от индексации: `../web/public/robots.txt` (`Disallow: /`), `noindex, nofollow` в `../web/index.html` и `X-Robots-Tag` в `../docker/nginx.conf`; при публикации в портфолио убрать `Disallow` и `noindex`.
 - Go: `../go.mod` – `module electik.local/returns`; все импорты в `.go` переписаны на `electik.local/returns/...`; вхождений `assessment.local/returns` нет. Сборка не запускалась (Go локально не установлен).
 - Мусор удалён: `.kilo/` (worktree `locrian-zydeco`) и `.gigacode_vsc/`; worktree отвязан. В `.gitignore` добавлены `.kilo/` и `.gigacode_vsc/`.
-- `../compose.yaml` сохраняет технические имена `assessment` (MYSQL_DATABASE / USER / PASSWORD, DSN) – не трогать.
+- `../compose.yaml` сохраняет технические имена `assessment` (`POSTGRES_DB` / `POSTGRES_USER` / `POSTGRES_PASSWORD`, DSN) – не трогать. Контейнер БД – `postgres:16-alpine`, порт `127.0.0.1:${PG_PORT:-5433}:5432`, volume `pg_data`; healthcheck ждёт `pg_isready` и строку `dataset_metadata WHERE id = 1`.
+- БД переведена на PostgreSQL 16 (ADR-8): драйвер `github.com/lib/pq`, `../internal/repository/postgres.go` (из `mysql.go`) читает все 10 таблиц, `cmd/server/main.go` вызывает `OpenPostgres`, DSN – `postgres://...` или key=value. `db/init/001-schema.sql` – типы PostgreSQL, 13 индексов и CHECK на месте; сид `db/init/003-my-seed.sql` – `BEGIN;`/`COMMIT;`, булевы значения `TRUE`/`FALSE`, данные не менялись.
 - Логика возвратов на месте: `../internal/service/register.go`, `../internal/service/priority.go`, `../internal/httpapi/server.go` (`/api/returns`, `/api/returns/{id}`, `/api/returns-priority`, `/api/operations`, `/api/meta`, `/api/snapshot`, `/healthz`), `../web/src/pages/RegisterPage.vue` («Реестр возвратов»), `PriorityReturnsPage.vue` («Возвраты», `/returns-priority`), `ReturnDialog.vue`, `OperationsPage.vue`.
 - БД инициализируется из `../db/init/001-schema.sql` (схема, 10 таблиц) и `../db/init/003-my-seed.sql` (данные, все 10 таблиц в FK-порядке, `COMMIT;` в конце). В `../db/init/` только эти два файла.
 - Документация: `../README.md` и `docs/ANSWER.md` переписаны под «Электик» (без старого бренда и отрасли), стиль – короткое тире, без штампов.
 
 ## Что требует доработки
 
-1. `../render.yaml` настроен на внешнюю MySQL (managed MySQL в free-плане Render Blueprint недоступен); при деплое нужен DSN и ручной запуск `../db/init` – это ожидаемо.
-2. Fallback на SQLite/embedded для Render не реализован (SQL в `../db/init` под MySQL 8.4).
+1. `../render.yaml` настроен на внешнюю PostgreSQL 16 (Aiven free: без ограничения по времени, диск 1 GB); при деплое нужен DSN с `sslmode=require` и ручной запуск `../db/init` через `psql` – это ожидаемо.
+2. Fallback на SQLite/embedded для Render не реализован (SQL в `../db/init` под PostgreSQL 16).
 
 ## Тест и Render
 
-- `../internal/service/priority_test.go` – 13 тестов (10 расчётных и 3 инварианта) и `../internal/httpapi/server_test.go` – 7 тестов валидации маршрутов; изолированные тесты на фикстуре `DatasetSource(sampleDataset())`, без БД и внешних зависимостей: решённые позиции (accepted/rejected/partial) не попадают в `cases`, пустой набор не падает и даёт missing-доли, сумма неотрицательна, доля отказов считается от `dispatched` (при `dispatched=0` – missing), отменённые `reversal` отказы не учитываются, складской срез не зависит от периода. Запуск: `go test ./internal/service/...`.
-- `../render.yaml` – два сервиса `type: web` (`electik-api`, `electik-web`), `runtime: docker`, план `free`, регион `frankfurt`, `healthCheckPath: /healthz`. `DATABASE_DSN` и `API_UPSTREAM` – `sync: false`, секретов в файле нет. Комментарии в `../render.yaml` описывают внешнюю MySQL и одноразовый запуск `../db/init/001-schema.sql` + `../db/init/003-my-seed.sql`.
+- `../internal/service/priority_test.go` – 17 тестов (14 расчётных, включая фильтры `age_bucket`/`reason`, и 3 инварианта), `../internal/httpapi/server_test.go` – 10 тестов валидации маршрутов и `../internal/repository/postgres_test.go` – 5 тестов разбора DSN и синтаксиса запросов; всего 32 теста, все без реальной БД. Изолированные тесты на фикстуре `DatasetSource(sampleDataset())`: решённые позиции (accepted/rejected/partial) не попадают в `cases`, пустой набор не падает и даёт missing-доли, сумма неотрицательна, доля отказов считается от `dispatched` (при `dispatched=0` – missing), отменённые `reversal` отказы не учитываются, складской срез не зависит от периода. Запуск: `go test ./...`.
+- `../render.yaml` – два сервиса `type: web` (`electik-api`, `electik-web`), `runtime: docker`, план `free`, регион `frankfurt`, `healthCheckPath: /healthz`. `DATABASE_DSN` и `API_UPSTREAM` – `sync: false`, паролей и ключей нет. Комментарии в `../render.yaml` описывают внешнюю PostgreSQL 16 (Aiven free) и одноразовый запуск `../db/init/001-schema.sql` + `../db/init/003-my-seed.sql` через `psql`.
 - `../docker/nginx.conf` – шаблон с плейсхолдером `__API_UPSTREAM__`, `../docker/entrypoint.web.sh` подставляет `API_UPSTREAM` (по умолчанию `http://api:8081` для compose) в `/tmp/nginx.conf` и запускает `nginx -c /tmp/nginx.conf`; `Dockerfile.web` переведён на этот entrypoint.
 
 ## Страница «Возвраты» (`/returns-priority`)
@@ -77,13 +78,13 @@
 
 ## Структура таблиц (из 001-schema.sql)
 
-1. `dataset_metadata` – `id TINYINT PK CHECK (id=1)`, `version`, `as_of DATETIME`, `timezone`, `currency CHAR(3)`, `default_from DATE`, `default_to DATE`, `source_hashes JSON`.
+1. `dataset_metadata` – `id SMALLINT PK CHECK (id=1)`, `version`, `as_of TIMESTAMP`, `timezone`, `currency VARCHAR(3)`, `default_from DATE`, `default_to DATE`, `source_hashes JSONB`.
 2. `suppliers` – `id VARCHAR(32) PK`, `name`.
 3. `supplier_policies` – `id PK`, `supplier_id FK`, `valid_from DATE NOT NULL`, `valid_to DATE NULL`, `confirmed BOOLEAN`, `window_days INT NULL (>0)`, `starts_at`, `ends_at`, `include_first_day`, `calendar`, `requires_packaging`, `accepts_good_quality`.
-4. `return_lines` – `id PK`, `return_id`, `supplier_id FK`, `policy_id FK`, `customer_id`, `product`, `quantity INT (>0)`, `unit_book_cost_minor BIGINT (>=0)`, `supplier_shipped_at NULL`, `requested_at NULL`, `warehouse_received_at NOT NULL`, `packaging_complete NULL`, `quality`, `posted`.
+4. `return_lines` – `id PK`, `return_id`, `supplier_id FK`, `policy_id FK`, `customer_id`, `product`, `quantity INT (>0)`, `unit_book_cost_minor BIGINT (>=0)`, `supplier_shipped_at TIMESTAMP NULL`, `requested_at TIMESTAMP NULL`, `warehouse_received_at TIMESTAMP NOT NULL`, `packaging_complete BOOLEAN NULL`, `quality`, `posted BOOLEAN`.
 5. `supplier_returns` – `id PK`, `supplier_id FK`, `dispatched_at`, `posted`.
 6. `supplier_return_lines` – `id PK`, `supplier_return_id FK`, `return_line_id FK`, `quantity INT (>0)`.
-7. `return_events` – `delivery_id BIGINT AUTO_INCREMENT PK`, `event_id`, `allocation_id FK`, `type`, `occurred_at`, `recorded_at`, `quantity INT (>=0)`, `reason NULL`, `reverses_event_id NULL`.
+7. `return_events` – `delivery_id BIGINT GENERATED BY DEFAULT AS IDENTITY PK`, `event_id`, `allocation_id FK`, `type`, `occurred_at`, `recorded_at`, `quantity INT (>=0)`, `reason NULL`, `reverses_event_id NULL`.
 8. `stock_movements` – `id PK`, `return_line_id FK`, `quantity_delta INT`, `value_delta_minor BIGINT`, `occurred_at`, `recorded_at`.
 9. `financial_entries` – `id PK`, `return_line_id FK`, `type`, `amount_minor BIGINT (>=0)`, `occurred_at`.
 10. `shipments` – `id PK`, `supplier_id FK`, `shipped_at`, `quantity INT (>0)`, `amount_minor BIGINT (>=0)`.
@@ -104,19 +105,19 @@
 
 ## Важные ограничения
 
-- Локально Docker и Go не установлены; проверка в Codespaces. Node v24 доступен. В текущей сессии ничего не запускать (ни docker, ни go, ни mysql, ни npm).
+- Локально Docker и Go не установлены; проверка в Codespaces. Node v24 доступен. В текущей сессии ничего не запускать (ни docker, ни go, ни psql, ни npm).
 - Shell-команды с пробелами в пути (`work folder`) не использовать; обращаться к файлам через инструменты с рабочей директорией.
 - Техническое имя `assessment` в `../compose.yaml` (БД, пользователь, пароль, DSN) остаётся – это не бренд.
 
 ## Что проверить в Codespaces
 
-1. `docker compose down -v && docker compose up --build` – БД инициализируется `001-schema.sql` + `003-my-seed.sql`.
+1. `go mod tidy` – подтянуть `github.com/lib/pq` и обновить `go.sum` при необходимости; затем `docker compose down -v && docker compose up --build` – PostgreSQL инициализируется `001-schema.sql` + `003-my-seed.sql`. Счётчики psql: `return_lines` 342, `suppliers` 8, `return_events` 382, `stock_movements` 570, `financial_entries` 16, `shipments` 1056.
 2. `GET /api/meta` – version `electronics-1.0.0`, default_from `2026-07-01`, default_to `2026-09-30`, 8 поставщиков с электронными именами.
 3. `GET /api/operations?from=2026-09-01&to=2026-09-30` – поступления за сентябрь.
 4. `GET /api/returns?from=2026-09-01&to=2026-09-30` – 240 разных возвратов; `GET /api/returns/RL-001` – детализация с политикой/отгрузками/событиями.
 5. `GET /api/snapshot` – 342 return_lines, 382 return_events, 570 stock_movements, 1056 shipments, `source_hashes` = `{}`.
 6. `GET /api/returns-priority?from=2026-09-01&to=2026-09-30` – 51,9% решений за 48 ч, 18,5% отказов от отправок, 10% от возвратов, 160 позиций / 2 400 000 ₽, 25 позиций старше 30 дней, причины 9/5/4/6, `cases.length` = 137.
 7. UI: бренд «Электик», «Реестр возвратов», «Возвраты», «Операционные показатели»; товары только электронные.
-8. `go test ./internal/service/...` – все тесты `priority_test.go` проходят без БД.
+8. `go test ./...` – 32 теста (17 в `priority_test.go`, 10 в `server_test.go`, 5 в `postgres_test.go`) проходят без БД; `go vet ./...` без замечаний.
 9. `npm --prefix web run build` – сборка и `vue-tsc --noEmit` без ошибок.
-10. Render: залить `../db/init/001-schema.sql` и `../db/init/003-my-seed.sql` во внешнюю MySQL, применить Blueprint `../render.yaml`, задать `DATABASE_DSN` и `API_UPSTREAM` (например `http://electik-api:8081`), проверить `/healthz` и `/api/returns-priority` через домен web-сервиса.
+10. Render и Aiven: создать PostgreSQL 16 free в Aiven, залить `../db/init/001-schema.sql` и `../db/init/003-my-seed.sql` через `psql "postgres://...?...sslmode=require" -f ...`, применить Blueprint `../render.yaml`, задать `DATABASE_DSN` (с `sslmode=require`) и `API_UPSTREAM` (например `http://electik-api:8081`), передеплоить `electik-api` и `electik-web`, проверить `/healthz` и `/api/returns-priority` через домен web-сервиса.

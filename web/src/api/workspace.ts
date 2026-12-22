@@ -23,14 +23,19 @@ export const fetchReturns = (
   );
 export const fetchReturn = (id: string) =>
   get<ReturnDetail>(`/returns/${encodeURIComponent(id)}`);
+export interface PriorityScope {
+  age_bucket?: string;
+  reason?: string;
+}
 export const fetchReturnsPriority = (
   from: string,
   to: string,
   supplierId: string,
+  scope: PriorityScope = {},
   signal?: AbortSignal,
 ) =>
   get<ReturnsPriorityReport>(
     "/returns-priority",
-    { from, to, supplier_id: supplierId },
+    { from, to, supplier_id: supplierId, ...scope },
     signal,
   );

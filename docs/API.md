@@ -9,7 +9,7 @@ API отдаёт синтетический учебный набор возвр
 | GET | `/healthz` | нет | `{"status":"ok"}` | 200, 503 |
 | GET | `/api/meta` | нет | `manifest`, `suppliers` | 200, 503 |
 | GET | `/api/operations` | `from`, `to`, `supplier_id`, `q` | `count`, `quantity`, `amount_minor`, `days`, `suppliers` | 200, 400, 503 |
-| GET | `/api/returns-priority` | `from`, `to`, `supplier_id`, `q` | `decisions`, `rejections`, `capital`, `cases` | 200, 400, 503 |
+| GET | `/api/returns-priority` | `from`, `to`, `supplier_id`, `q`, `age_bucket`, `reason` | `decisions`, `rejections`, `capital`, `cases` | 200, 400, 503 |
 | GET | `/api/returns` | `from`, `to`, `supplier_id`, `q`, `page`, `page_size` | `items`, `total` | 200, 400, 503 |
 | GET | `/api/returns/{id}` | `id` в пути | `row`, `policy`, `shipments`, `events`, `financial_entries` | 200, 404, 503 |
 | GET | `/api/snapshot` | нет | весь `Dataset` | 200, 503 |
@@ -69,6 +69,12 @@ curl 'http://localhost:8080/api/operations?from=2026-09-01&to=2026-09-01&supplie
 ### GET /api/returns-priority
 
 Отчёт приоритетов: доля решений за 48 ч, отказы поставщиков, замороженный капитал и приоритетные случаи. Период и `supplier_id` влияют на `decisions` и `rejections`; складской срез `capital` и `cases` от периода не зависит, только от `supplier_id`.
+
+Дополнительные параметры среза (оба необязательны, без них ответ прежний):
+- `age_bucket` – корзина возраста складской позиции: `0-30`, `31-60`, `61-90` или `90+`; считает складской срез, `capital` и `cases` только по позициям выбранной корзины;
+- `reason` – причина отказа поставщика: `deadline`, `packaging`, `policy` или `other`; считает `decisions` и `rejections` по позициям, у которых есть видимый отказ с этой причиной, а `capital` и `cases` – по тем же позициям.
+
+Если фильтр среза задан, остальные показатели пересчитываются на отобранных позициях (знаменатели долей – тоже). Действительные значения возвращаются в ответе в полях `age_bucket` и `reason`; без фильтра этих полей нет. Некорректное значение – 400.
 
 ```bash
 curl 'http://localhost:8080/api/returns-priority?from=2026-09-01&to=2026-09-30'
@@ -174,4 +180,4 @@ curl 'http://localhost:8080/api/snapshot'
 - Все ответы отдаются с `Cache-Control: no-store` и `X-Content-Type-Options: nosniff`; JSON – `application/json; charset=utf-8`.
 - Пагинация есть только у `/api/returns`; остальные отчёты и `/api/snapshot` отдают данные целиком.
 - Период `from`–`to` ограничен одним годом (не больше 366 суток) и включает обе даты; даты трактуются в зоне Europe/Moscow.
-- Данные читаются из MySQL на каждый запрос; запись в БД из API не выполняется.
+- Данные читаются из PostgreSQL на каждый запрос; запись в БД из API не выполняется.

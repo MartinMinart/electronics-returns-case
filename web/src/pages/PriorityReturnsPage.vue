@@ -11,11 +11,13 @@ import StatusBadge from "../components/StatusBadge.vue";
 import BaseButton from "../components/BaseButton.vue";
 import { useMeta } from "../composables/useMeta";
 import { fetchReturnsPriority } from "../api/workspace";
+import type { PriorityScope } from "../api/workspace";
 import type { Filters, PriorityCase, ReturnsPriorityReport } from "../api/types";
 import { date, money, number, percent, reasons } from "../utils/format";
 
 const { meta, load } = useMeta();
 const filters = ref<Filters>({ from: "", to: "", supplier_id: "" });
+const scope = ref<PriorityScope>({});
 const report = ref<ReturnsPriorityReport | null>(null);
 const busy = ref(true);
 const error = ref("");
@@ -33,6 +35,7 @@ async function refresh() {
       filters.value.from,
       filters.value.to,
       filters.value.supplier_id,
+      { ...scope.value },
       request.signal,
     );
   } catch (cause) {
@@ -130,6 +133,7 @@ const capitalNote = computed(() => {
   );
 });
 
+const ageBucketKeys = ["0-30", "31-60", "61-90", "90+"] as const;
 const ageLabels = computed(
   () => report.value?.capital.buckets.map((bucket) => bucket.label) ?? [],
 );
@@ -140,7 +144,13 @@ const ageSeries = computed(() => [
   },
 ]);
 const ageSubtitle = computed(
-  () => "Позиции, шт. · срез на " + date(report.value?.as_of),
+  () =>
+    "Позиции, шт. · срез на " +
+    date(report.value?.as_of) +
+    ". Клик по столбцу выбирает корзину возраста, повторный клик или клик мимо столбцов сбрасывает.",
+);
+const activeAgeIndex = computed(() =>
+  ageBucketKeys.findIndex((key) => key === scope.value.age_bucket),
 );
 
 const reasonOrder = ["deadline", "packaging", "policy", "other"] as const;
@@ -161,6 +171,12 @@ const reasonSeries = computed(() => [
       : [],
   },
 ]);
+const reasonKeys: readonly string[] = reasonOrder;
+const activeReasonIndex = computed(() =>
+  reasonKeys.findIndex((key) => key === scope.value.reason),
+);
+const reasonSubtitle =
+  "Видимые отказы за период, шт. Клик по столбцу выбирает причину, повторный сбрасывает.";
 
 const columns = [
   { key: "id", label: "Возврат и позиция" },
@@ -193,14 +209,26 @@ const casesSubtitle = computed(() => {
   const value = report.value;
   if (!value) return "";
   const order = sortBy.value === "age" ? "по возрасту" : "по сумме";
-  return (
+  const base =
     "Приоритетные позиции: " +
     number(value.cases.length) +
     " · сортировка " +
     order +
     " · срез на " +
-    date(value.as_of)
-  );
+    date(value.as_of);
+  const labels: string[] = [];
+  const ageBucket = scope.value.age_bucket;
+  if (ageBucket) {
+    const bucket = value.capital.buckets.find(
+      (item) => item.key === ageBucket,
+    );
+    labels.push(bucket?.label ?? ageBucket);
+  }
+  const reason = scope.value.reason;
+  if (reason) {
+    labels.push(reasons[reason] ?? reason);
+  }
+  return labels.length ? base + " · фильтр: " + labels.join(", ") : base;
 });
 const empty = computed(() => {
   const value = report.value;
@@ -211,6 +239,69 @@ const empty = computed(() => {
     value.capital.lines === 0
   );
 });
+
+function toggleAgeBucket(index: number) {
+  const value = report.value;
+  if (!value) return;
+  if (index < 0) {
+    if (scope.value.age_bucket) {
+      delete scope.value.age_bucket;
+      void refresh();
+    }
+    return;
+  }
+  const key = ageBucketKeys[index];
+  if (!key) return;
+  if (scope.value.age_bucket === key) {
+    delete scope.value.age_bucket;
+    void refresh();
+    return;
+  }
+  if ((value.capital.buckets[index]?.lines ?? 0) === 0) return;
+  scope.value.age_bucket = key;
+  void refresh();
+}
+
+function toggleReason(index: number) {
+  const value = report.value;
+  if (!value) return;
+  if (index < 0) {
+    if (scope.value.reason) {
+      delete scope.value.reason;
+      void refresh();
+    }
+    return;
+  }
+  const key = reasonOrder[index];
+  if (!key) return;
+  if (scope.value.reason === key) {
+    delete scope.value.reason;
+    void refresh();
+    return;
+  }
+  if ((value.rejections.reasons[key] ?? 0) === 0) return;
+  scope.value.reason = key;
+  void refresh();
+}
+
+function clearAge() {
+  if (!scope.value.age_bucket) return;
+  delete scope.value.age_bucket;
+  void refresh();
+}
+
+function clearReason() {
+  if (!scope.value.reason) return;
+  delete scope.value.reason;
+  void refresh();
+}
+
+function clearScope() {
+  if (!scope.value.age_bucket && !scope.value.reason) return;
+  delete scope.value.age_bucket;
+  delete scope.value.reason;
+  void refresh();
+}
 
 function reasonTone(reason: string): "neutral" | "warning" {
   return reason === "old" ? "warning" : "neutral";
@@ -237,11 +328,21 @@ function reasonTone(reason: string): "neutral" | "warning" {
       @retry="meta ? refresh() : initialize()"
     />
     <StateMessage v-else-if="busy" title="Загружаем возвраты" loading />
-    <StateMessage
-      v-else-if="empty"
-      title="Нет данных за выбранный период"
-      detail="За выбранный период нет поступлений, отправок и складских остатков. Измените период или выберите другого поставщика."
-    />
+    <template v-else-if="empty">
+      <StateMessage
+        v-if="scope.age_bucket || scope.reason"
+        title="По выбранному фильтру графиков нет данных"
+        detail="Сбросьте фильтр столбца графика или выберите другой период и поставщика."
+      />
+      <StateMessage
+        v-else
+        title="Нет данных за выбранный период"
+        detail="За выбранный период нет поступлений, отправок и складских остатков. Измените период или выберите другого поставщика."
+      />
+      <BaseButton v-if="scope.age_bucket || scope.reason" @click="clearScope">
+        Сбросить фильтры графиков
+      </BaseButton>
+    </template>
     <template v-else-if="report">
       <div class="stats-grid">
         <StatCard
@@ -262,22 +363,38 @@ function reasonTone(reason: string): "neutral" | "warning" {
       </div>
       <div class="charts-grid">
         <Panel title="Возраст складских позиций" :subtitle="ageSubtitle">
+          <template #actions>
+            <BaseButton v-if="scope.age_bucket" @click="clearAge">
+              Сбросить фильтр возраста
+            </BaseButton>
+          </template>
           <BaseChart
             :labels="ageLabels"
             :series="ageSeries"
             unit="number"
             label="Распределение складских позиций по возрасту"
+            selectable
+            :active-index="activeAgeIndex >= 0 ? activeAgeIndex : null"
+            @select="toggleAgeBucket"
           />
         </Panel>
         <Panel
           title="Причины отказов поставщиков"
-          subtitle="Видимые отказы за период, шт."
+          :subtitle="reasonSubtitle"
         >
+          <template #actions>
+            <BaseButton v-if="scope.reason" @click="clearReason">
+              Сбросить фильтр причины
+            </BaseButton>
+          </template>
           <BaseChart
             :labels="reasonLabels"
             :series="reasonSeries"
             unit="number"
             label="Причины отказов поставщиков по коду"
+            selectable
+            :active-index="activeReasonIndex >= 0 ? activeReasonIndex : null"
+            @select="toggleReason"
           />
         </Panel>
       </div>
@@ -363,6 +480,12 @@ function reasonTone(reason: string): "neutral" | "warning" {
             rejected, partial) остаются в складском срезе и в сумме капитала, но
             из приоритетного списка исключены: стоимость считается по остатку на
             складе, а действие – только по неразрешённым позициям.
+          </li>
+          <li>
+            <strong>Фильтр столбца графика.</strong> Клик по столбцу графика
+            задаёт срез по возрасту или причине отказа и пересчитывает
+            показатели, таблицу и оба графика на отобранных позициях.
+            Повторный клик или клик мимо столбцов сбрасывает срез.
           </li>
           <li>
             <strong>Ограничения.</strong> Нет данных о внутреннем времени

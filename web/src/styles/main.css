@@ -121,11 +121,6 @@ h3 {
   width: 183px;
   max-width: none;
 }
-.brand__caption {
-  color: var(--primary);
-  font-size: 14px;
-  font-weight: 600;
-}
 .navigation {
   flex: 1;
   overflow-y: auto;
@@ -216,7 +211,6 @@ h3 {
 .workspace--compact .brand__image img {
   transform: translateX(-66px);
 }
-.workspace--compact .brand__caption,
 .workspace--compact .nav-group,
 .workspace--compact .nav-link > span,
 .workspace--compact .sidebar__account,
@@ -656,7 +650,7 @@ h3 {
   .sidebar { padding-right: 0; }
   .brand__image { width: 42px; }
   .brand__image img { transform: translateX(-66px); }
-  .brand__caption, .nav-group, .nav-link > span, .sidebar__account, .sidebar__resize { display: none; }
+  .nav-group, .nav-link > span, .sidebar__account, .sidebar__resize { display: none; }
   .nav-items, .nav-items--closed { display: block; padding: 0 8px; }
   .nav-link, .sidebar__bottom { justify-content: center; padding-inline: 0; }
   .charts-grid {

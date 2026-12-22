@@ -1,6 +1,7 @@
 package service
 
 import (
+	"encoding/json"
 	"fmt"
 	"testing"
 
@@ -369,3 +370,213 @@ func TestPriorityDecidedLinesStayInCapital(t *testing.T) {
 		}
 	}
 }
+
+func TestPriorityOptionsValidate(t *testing.T) {
+	cases := []struct {
+		name    string
+		options PriorityOptions
+		wantErr bool
+	}{
+		{"пустые значения", PriorityOptions{}, false},
+		{"корзина 0-30", PriorityOptions{AgeBucket: "0-30"}, false},
+		{"корзина 31-60", PriorityOptions{AgeBucket: "31-60"}, false},
+		{"корзина 61-90", PriorityOptions{AgeBucket: "61-90"}, false},
+		{"корзина 90+", PriorityOptions{AgeBucket: "90+"}, false},
+		{"причина deadline", PriorityOptions{Reason: "deadline"}, false},
+		{"причина packaging", PriorityOptions{Reason: "packaging"}, false},
+		{"причина policy", PriorityOptions{Reason: "policy"}, false},
+		{"причина other", PriorityOptions{Reason: "other"}, false},
+		{"корзина и причина", PriorityOptions{AgeBucket: "61-90", Reason: "policy"}, false},
+		{"корзина 30-60", PriorityOptions{AgeBucket: "30-60"}, true},
+		{"корзина с коротким тире", PriorityOptions{AgeBucket: "0–30"}, true},
+		{"причина в верхнем регистре", PriorityOptions{Reason: "DEADLINE"}, true},
+		{"неизвестная причина", PriorityOptions{Reason: "unknown"}, true},
+		{"обе опции некорректны", PriorityOptions{AgeBucket: "0-31", Reason: "unknown"}, true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			err := tc.options.Validate()
+			if tc.wantErr && err == nil {
+				t.Fatalf("опции %+v: ожидалась ошибка, получено nil", tc.options)
+			}
+			if !tc.wantErr && err != nil {
+				t.Fatalf("опции %+v: неожиданная ошибка: %v", tc.options, err)
+			}
+		})
+	}
+}
+
+func TestPriorityDefaultOptionsUnchanged(t *testing.T) {
+	priority := NewPriority(DatasetSource(sampleDataset()))
+	filter := period(t, "2026-09-01", "2026-09-30")
+	plain, err := json.Marshal(priority.Report(filter))
+	if err != nil {
+		t.Fatalf("сериализация Report: %v", err)
+	}
+	withDefaults, err := json.Marshal(priority.ReportWithOptions(filter, PriorityOptions{}))
+	if err != nil {
+		t.Fatalf("сериализация ReportWithOptions: %v", err)
+	}
+	if string(plain) != string(withDefaults) {
+		t.Fatalf("пустые опции изменили отчёт: Report: %s; ReportWithOptions: %s", plain, withDefaults)
+	}
+}
+
+func TestPriorityAgeBucketFilter(t *testing.T) {
+	priority := NewPriority(DatasetSource(sampleDataset()))
+	filter := period(t, "2026-09-01", "2026-09-30")
+	baseline := priority.Report(filter)
+	buckets := []struct {
+		name    string
+		key     string
+		index   int
+		ageOK   func(int) bool
+		ageNote string
+	}{
+		{"корзина 0-30", "0-30", 0, func(age int) bool { return age <= 30 }, "возраст больше 30 дней"},
+		{"корзина 90+", "90+", 3, func(age int) bool { return age > 90 }, "возраст не больше 90 дней"},
+	}
+	for _, bucket := range buckets {
+		t.Run(bucket.name, func(t *testing.T) {
+			report := priority.ReportWithOptions(filter, PriorityOptions{AgeBucket: bucket.key})
+			if report.AgeBucket != bucket.key {
+				t.Fatalf("фильтр возраста в отчёте: получено %q, ожидалось %q", report.AgeBucket, bucket.key)
+			}
+			if report.Reason != "" {
+				t.Fatalf("фильтр причины должен остаться пустым, получено %q", report.Reason)
+			}
+			lines := 0
+			for index, item := range report.Capital.Buckets {
+				lines += item.Lines
+				if index != bucket.index && item.Lines != 0 {
+					t.Fatalf("корзина %s должна быть пустой, получено %d позиций", item.Key, item.Lines)
+				}
+			}
+			if lines != report.Capital.Lines {
+				t.Fatalf("сумма позиций по корзинам %d не совпадает с итогом %d", lines, report.Capital.Lines)
+			}
+			if report.Capital.Buckets[bucket.index].Lines != baseline.Capital.Buckets[bucket.index].Lines {
+				t.Fatalf("корзина %s: %d позиций, без фильтра %d", bucket.key, report.Capital.Buckets[bucket.index].Lines, baseline.Capital.Buckets[bucket.index].Lines)
+			}
+			for _, item := range report.Cases {
+				if !bucket.ageOK(item.AgeDays) {
+					t.Fatalf("случай %s: %s (%d)", item.ID, bucket.ageNote, item.AgeDays)
+				}
+			}
+			if len(report.Cases) > len(baseline.Cases) {
+				t.Fatalf("фильтр увеличил список случаев: %d против %d без фильтра", len(report.Cases), len(baseline.Cases))
+			}
+		})
+	}
+}
+
+func multiReasonDataset() domain.Dataset {
+	return domain.Dataset{
+		Manifest: domain.Manifest{
+			Version:  "test-reasons",
+			AsOf:     testAsOf,
+			Timezone: "Europe/Moscow",
+			Currency: "RUB",
+			From:     "2026-09-01",
+			To:       "2026-09-30",
+		},
+		Suppliers: []domain.Supplier{
+			{ID: "SUP-A", Name: "Альфа Электроникс"},
+			{ID: "SUP-B", Name: "Бета Дистрибуция"},
+		},
+		Returns: []domain.ReturnLine{
+			line("R1", "RR-1", "SUP-A", 5, 10000, "2026-09-01T10:00:00+03:00"),
+			line("R2", "RR-2", "SUP-A", 5, 10000, "2026-08-15T10:00:00+03:00"),
+			line("R3", "RR-3", "SUP-B", 5, 10000, "2026-09-02T10:00:00+03:00"),
+			line("R4", "RR-4", "SUP-B", 5, 10000, "2026-09-03T10:00:00+03:00"),
+		},
+		SupplierReturns: []domain.SupplierReturn{
+			{ID: "SR-1", SupplierID: "SUP-A", DispatchedAt: "2026-09-05T12:00:00+03:00", Posted: true, Lines: []domain.Allocation{{ID: "AR1", ReturnLineID: "R1", Quantity: 5}}},
+			{ID: "SR-2", SupplierID: "SUP-A", DispatchedAt: "2026-09-05T12:00:00+03:00", Posted: true, Lines: []domain.Allocation{{ID: "AR2", ReturnLineID: "R2", Quantity: 5}}},
+			{ID: "SR-3", SupplierID: "SUP-B", DispatchedAt: "2026-09-06T12:00:00+03:00", Posted: true, Lines: []domain.Allocation{{ID: "AR3", ReturnLineID: "R3", Quantity: 5}}},
+			{ID: "SR-4", SupplierID: "SUP-B", DispatchedAt: "2026-09-07T12:00:00+03:00", Posted: true, Lines: []domain.Allocation{{ID: "AR4", ReturnLineID: "R4", Quantity: 5}}},
+		},
+		Events: []domain.Event{
+			{ID: "EV-R1", AllocationID: "AR1", Type: "rejected", OccurredAt: "2026-09-10T12:00:00+03:00", RecordedAt: "2026-09-10T12:00:00+03:00", Quantity: 5, Reason: textPtr("deadline")},
+			{ID: "EV-R2", AllocationID: "AR2", Type: "rejected", OccurredAt: "2026-09-11T12:00:00+03:00", RecordedAt: "2026-09-11T12:00:00+03:00", Quantity: 5, Reason: textPtr("packaging")},
+			{ID: "EV-R3", AllocationID: "AR3", Type: "rejected", OccurredAt: "2026-09-12T12:00:00+03:00", RecordedAt: "2026-09-12T12:00:00+03:00", Quantity: 5, Reason: textPtr("policy")},
+			{ID: "EV-R4", AllocationID: "AR4", Type: "rejected", OccurredAt: "2026-09-13T12:00:00+03:00", RecordedAt: "2026-09-13T12:00:00+03:00", Quantity: 5},
+		},
+		StockMovements: []domain.StockMovement{
+			stock("R1", "2026-09-01T10:00:00+03:00", 5, 50000),
+			stock("R2", "2026-08-15T10:00:00+03:00", 5, 50000),
+			stock("R3", "2026-09-02T10:00:00+03:00", 5, 50000),
+			stock("R4", "2026-09-03T10:00:00+03:00", 5, 50000),
+		},
+	}
+}
+
+func TestPriorityReasonFilter(t *testing.T) {
+	priority := NewPriority(DatasetSource(sampleDataset()))
+	filter := period(t, "2026-09-01", "2026-09-30")
+	baseline := priority.Report(filter)
+	report := priority.ReportWithOptions(filter, PriorityOptions{Reason: "deadline"})
+	if report.Reason != "deadline" || report.AgeBucket != "" {
+		t.Fatalf("эхо фильтра: age_bucket=%q reason=%q, ожидалось пустая корзина и deadline", report.AgeBucket, report.Reason)
+	}
+	reasons := report.Rejections.Reasons
+	if reasons.Deadline != 1 || reasons.Packaging != 0 || reasons.Policy != 0 || reasons.Other != 0 {
+		t.Fatalf("причины отказов при фильтре deadline: %+v, ожидалось только deadline=1", reasons)
+	}
+	if report.Rejections.Rejected != reasons.Deadline {
+		t.Fatalf("при фильтре по причине отказов %d, deadline %d: значения должны совпадать", report.Rejections.Rejected, reasons.Deadline)
+	}
+	if reasons.Deadline != baseline.Rejections.Reasons.Deadline {
+		t.Fatalf("deadline при фильтре %d, без фильтра %d", reasons.Deadline, baseline.Rejections.Reasons.Deadline)
+	}
+	total := baseline.Rejections.Reasons.Deadline + baseline.Rejections.Reasons.Packaging + baseline.Rejections.Reasons.Policy + baseline.Rejections.Reasons.Other
+	if baseline.Rejections.Rejected != total {
+		t.Fatalf("без фильтра отказов %d, сумма причин %d", baseline.Rejections.Rejected, total)
+	}
+	if report.Rejections.Received != 1 {
+		t.Fatalf("при фильтре deadline поступивших возвратов %d, ожидалось 1 (L3)", report.Rejections.Received)
+	}
+	if len(report.Cases) != 0 {
+		t.Fatalf("при фильтре deadline случаев %d, ожидалось 0: единственная отобранная позиция решена отказом", len(report.Cases))
+	}
+
+	t.Run("несколько причин", func(t *testing.T) {
+		other := NewPriority(DatasetSource(multiReasonDataset()))
+		plain := other.Report(filter)
+		if plain.Rejections.Rejected != 4 {
+			t.Fatalf("без фильтра отказов %d, ожидалось 4", plain.Rejections.Rejected)
+		}
+		if plain.Rejections.Reasons.Deadline != 1 || plain.Rejections.Reasons.Packaging != 1 || plain.Rejections.Reasons.Policy != 1 || plain.Rejections.Reasons.Other != 1 {
+			t.Fatalf("без фильтра причины: %+v, ожидалось по одной каждого вида", plain.Rejections.Reasons)
+		}
+		checks := []struct {
+			reason string
+			want   ReasonCounts
+		}{
+			{"deadline", ReasonCounts{Deadline: 1}},
+			{"packaging", ReasonCounts{Packaging: 1}},
+			{"policy", ReasonCounts{Policy: 1}},
+			{"other", ReasonCounts{Other: 1}},
+		}
+		for _, check := range checks {
+			filtered := other.ReportWithOptions(filter, PriorityOptions{Reason: check.reason})
+			if filtered.Rejections.Reasons != check.want {
+				t.Fatalf("причина %s: %+v, ожидалось %+v", check.reason, filtered.Rejections.Reasons, check.want)
+			}
+			if filtered.Rejections.Rejected != 1 {
+				t.Fatalf("причина %s: отказов %d, ожидалось 1", check.reason, filtered.Rejections.Rejected)
+			}
+		}
+	})
+
+	t.Run("вместе с корзиной", func(t *testing.T) {
+		combined := priority.ReportWithOptions(filter, PriorityOptions{AgeBucket: "0-30", Reason: "deadline"})
+		if combined.AgeBucket != "0-30" || combined.Reason != "deadline" {
+			t.Fatalf("эхо фильтра: age_bucket=%q reason=%q", combined.AgeBucket, combined.Reason)
+		}
+		if combined.Capital.Lines != 1 || combined.Rejections.Rejected != 1 {
+			t.Fatalf("пересечение фильтров: капитал %d позиций, отказов %d, ожидалось 1 и 1 (L3)", combined.Capital.Lines, combined.Rejections.Rejected)
+		}
+	})
+}
+

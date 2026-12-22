@@ -10,6 +10,9 @@ import {
   Tooltip,
   Legend,
   Filler,
+  type ActiveElement,
+  type Chart,
+  type ChartEvent,
   type TooltipItem,
 } from "chart.js";
 import { Bar, Line } from "vue-chartjs";
@@ -32,38 +35,67 @@ const props = withDefaults(
     series: { label: string; values: number[]; color?: string }[];
     unit?: "number" | "rubles";
     label: string;
+    selectable?: boolean;
+    activeIndex?: number | null;
   }>(),
-  { type: "bar", unit: "number" },
+  { type: "bar", unit: "number", selectable: false, activeIndex: null },
 );
+const emit = defineEmits<{ select: [index: number] }>();
 const palette = ["#900000", "#527a91", "#b89c69", "#6c8a72"];
+
+const highlighted = (index: number) =>
+  props.selectable && props.activeIndex != null && props.activeIndex !== index;
+
 const data = computed(() => ({
   labels: props.labels,
-  datasets: props.series.map((series, index) => ({
-    label: series.label,
-    data: series.values,
-    borderColor: series.color ?? palette[index % palette.length],
-    backgroundColor:
-      props.type === "line"
-        ? "#8a000010"
-        : (series.color ?? palette[index % palette.length]),
-    borderWidth: props.type === "line" ? 2 : 0,
-    borderRadius: 3,
-    maxBarThickness: 46,
-    pointRadius: 2,
-    pointHoverRadius: 5,
-    tension: 0.25,
-    fill: props.type === "line",
-  })),
+  datasets: props.series.map((series, seriesIndex) => {
+    const base = series.color ?? palette[seriesIndex % palette.length];
+    const dimmed = props.labels.map((_, index) => highlighted(index));
+    return {
+      label: series.label,
+      data: series.values,
+      borderColor:
+        props.type === "line"
+          ? base
+          : dimmed.map((dim) => (dim ? "transparent" : base)),
+      backgroundColor:
+        props.type === "line"
+          ? "#8a000010"
+          : dimmed.map((dim) => (dim ? `${base}33` : base)),
+      borderWidth: props.type === "line" ? 2 : props.activeIndex != null ? 2 : 0,
+      borderRadius: 3,
+      maxBarThickness: 46,
+      pointRadius: 2,
+      pointHoverRadius: 5,
+      tension: 0.25,
+      fill: props.type === "line",
+    };
+  }),
 }));
 const formatter = (value: number) =>
   props.unit === "rubles"
     ? `${new Intl.NumberFormat("ru-RU", { notation: "compact", maximumFractionDigits: 1 }).format(value)} ₽`
     : new Intl.NumberFormat("ru-RU").format(value);
+const ariaLabel = computed(() =>
+  props.selectable
+    ? `${props.label}. Клик по столбцу фильтрует страницу, повторный клик или клик мимо столбцов сбрасывает фильтр.`
+    : props.label,
+);
 const options = computed(() => ({
   responsive: true,
   maintainAspectRatio: false,
   animation: false as const,
   interaction: { intersect: false, mode: "index" as const },
+  onClick: (event: ChartEvent, _elements: ActiveElement[], chart: Chart) => {
+    if (!props.selectable) return;
+    const hits = chart.getElementsAtEventForMode(
+      event,
+      "nearest",
+      { intersect: true },
+      true,
+    );
+    emit("select", hits.length ? hits[0].index : -1);
+  },
   plugins: {
     legend: { display: props.series.length > 1, position: "bottom" as const },
     tooltip: {
@@ -97,7 +129,7 @@ const options = computed(() => ({
 }));
 </script>
 <template>
-  <div class="chart">
+  <div class="chart" :class="{ 'chart--interactive': selectable }">
     <StateMessage
       v-if="!labels.length"
       title="Нет данных для графика"
@@ -107,7 +139,7 @@ const options = computed(() => ({
       :data="data"
       :options="options"
       role="img"
-      :aria-label="label"
+      :aria-label="ariaLabel"
     />
     <table class="sr-only">
       <caption>
@@ -134,3 +166,8 @@ const options = computed(() => ({
     </table>
   </div>
 </template>
+<style scoped>
+.chart--interactive :deep(canvas) {
+  cursor: pointer;
+}
+</style>

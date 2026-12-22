@@ -33,7 +33,6 @@ watch(
     <aside class="sidebar" aria-label="Главное меню">
       <RouterLink to="/" class="brand" aria-label="Электик – главная">
         <span class="brand__image"><img :src="logo" alt="" /></span>
-        <span class="brand__caption">Тестовое задание</span>
       </RouterLink>
       <nav class="navigation" aria-label="Разделы">
         <button class="nav-group" :aria-expanded="groupOpen" aria-controls="section-links"

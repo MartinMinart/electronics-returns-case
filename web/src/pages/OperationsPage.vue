@@ -5,6 +5,7 @@ import Panel from "../components/Panel.vue";
 import FilterBar from "../components/FilterBar.vue";
 import StatCard from "../components/StatCard.vue";
 import BaseChart from "../components/BaseChart.vue";
+import BaseButton from "../components/BaseButton.vue";
 import DataTable from "../components/DataTable.vue";
 import StateMessage from "../components/StateMessage.vue";
 import { useMeta } from "../composables/useMeta";
@@ -73,6 +74,28 @@ const bySupplier = computed(() => [
       [],
   },
 ]);
+const activeSupplierIndex = computed(() =>
+  report.value
+    ? report.value.suppliers.findIndex(
+        (item) => item.id === filters.value.supplier_id,
+      )
+    : -1,
+);
+function clearSupplierFilter() {
+  filters.value.supplier_id = "";
+  void refresh();
+}
+function onSupplierSelect(index: number) {
+  if (index < 0) {
+    if (filters.value.supplier_id) clearSupplierFilter();
+    return;
+  }
+  const supplier = report.value?.suppliers[index];
+  if (!supplier) return;
+  filters.value.supplier_id =
+    filters.value.supplier_id === supplier.id ? "" : supplier.id;
+  void refresh();
+}
 </script>
 <template>
   <DashboardLayout
@@ -121,12 +144,23 @@ const bySupplier = computed(() => [
             label="Сумма поступлений по дням" /></Panel
         ><Panel
           title="Поступления по поставщикам"
-          subtitle="Сумма за выбранный период · рубли"
+          subtitle="Сумма за выбранный период · рубли. Клик по столбцу фильтрует страницу, повторный клик сбрасывает."
+          ><template #actions
+            ><BaseButton
+              v-if="filters.supplier_id"
+              @click="clearSupplierFilter"
+              >Сбросить фильтр поставщика</BaseButton
+            ></template
           ><BaseChart
             :labels="report.suppliers.map((supplier) => supplier.name)"
             :series="bySupplier"
             unit="rubles"
             label="Сумма поступлений по поставщикам"
+            selectable
+            :active-index="
+              activeSupplierIndex >= 0 ? activeSupplierIndex : null
+            "
+            @select="onSupplierSelect"
         /></Panel>
       </div>
       <Panel title="Поставщики" subtitle="Детализация поступлений за период"

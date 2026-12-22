@@ -140,3 +140,81 @@ func TestMetaReturnsManifest(t *testing.T) {
 		t.Fatalf("ответ %q без manifest", body)
 	}
 }
+
+func TestReturnsPriorityRejectsInvalidScope(t *testing.T) {
+	source := stubSource{data: domain.Dataset{Manifest: testManifest()}}
+	cases := []struct {
+		name   string
+		target string
+		want   string
+	}{
+		{"недопустимая корзина возраста", "/api/returns-priority?age_bucket=30-60", "фильтр возраста"},
+		{"недопустимая причина", "/api/returns-priority?reason=unknown", "фильтр причины"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			status, body := call(t, source, tc.target)
+			if status != http.StatusBadRequest {
+				t.Fatalf("код %d, ожидался 400", status)
+			}
+			if message := errorMessage(t, body); !strings.Contains(message, tc.want) {
+				t.Fatalf("сообщение %q не содержит %q", message, tc.want)
+			}
+		})
+	}
+}
+
+func TestReturnsPriorityDefaultResponseHasNoScopeFields(t *testing.T) {
+	source := stubSource{data: domain.Dataset{Manifest: testManifest()}}
+	for _, target := range []string{"/api/returns-priority", "/api/returns-priority?from=2026-09-01&to=2026-09-30"} {
+		status, body := call(t, source, target)
+		if status != http.StatusOK {
+			t.Fatalf("%s: код %d, ожидался 200", target, status)
+		}
+		var payload map[string]any
+		if err := json.Unmarshal([]byte(body), &payload); err != nil {
+			t.Fatalf("%s: ответ не JSON: %v (%s)", target, err, body)
+		}
+		for _, key := range []string{"age_bucket", "reason"} {
+			if _, ok := payload[key]; ok {
+				t.Fatalf("%s: в ответе без фильтра есть ключ %q", target, key)
+			}
+		}
+	}
+}
+
+func TestReturnsPriorityEchoesScope(t *testing.T) {
+	source := stubSource{data: domain.Dataset{Manifest: testManifest()}}
+	status, body := call(t, source, "/api/returns-priority?age_bucket=0-30&reason=deadline")
+	if status != http.StatusOK {
+		t.Fatalf("код %d, ожидался 200 (%s)", status, body)
+	}
+	for _, fragment := range []string{`"age_bucket":"0-30"`, `"reason":"deadline"`} {
+		if !strings.Contains(body, fragment) {
+			t.Fatalf("ответ %q не содержит %s", body, fragment)
+		}
+	}
+	var payload map[string]any
+	if err := json.Unmarshal([]byte(body), &payload); err != nil {
+		t.Fatalf("ответ не JSON: %v (%s)", err, body)
+	}
+	cases, ok := payload["cases"].([]any)
+	if !ok {
+		t.Fatalf("поле cases отсутствует или не массив: %s", body)
+	}
+	if len(cases) != 0 {
+		t.Fatalf("пустой набор: случаев %d, ожидалось 0", len(cases))
+	}
+	capital, ok := payload["capital"].(map[string]any)
+	if !ok {
+		t.Fatalf("поле capital отсутствует или не объект: %s", body)
+	}
+	buckets, ok := capital["buckets"].([]any)
+	if !ok {
+		t.Fatalf("поле capital.buckets отсутствует или не массив: %s", body)
+	}
+	if len(buckets) != 4 {
+		t.Fatalf("возрастных корзин %d, ожидалось 4", len(buckets))
+	}
+}
+

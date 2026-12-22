@@ -1,6 +1,7 @@
 package service
 
 import (
+	"fmt"
 	"math"
 	"sort"
 	"time"
@@ -68,6 +69,8 @@ type PriorityReport struct {
 	From       string           `json:"from"`
 	To         string           `json:"to"`
 	SupplierID string           `json:"supplier_id"`
+	AgeBucket  string           `json:"age_bucket,omitempty"`
+	Reason     string           `json:"reason,omitempty"`
 	AsOf       string           `json:"as_of"`
 	Decisions  DecisionsMetric  `json:"decisions"`
 	Rejections RejectionsMetric `json:"rejections"`
@@ -87,7 +90,30 @@ func share(part, total int) *float64 {
 	return &value
 }
 
+type PriorityOptions struct {
+	AgeBucket string
+	Reason    string
+}
+
+func (o PriorityOptions) Validate() error {
+	switch o.AgeBucket {
+	case "", "0-30", "31-60", "61-90", "90+":
+	default:
+		return fmt.Errorf("некорректный фильтр возраста: допустимы 0-30, 31-60, 61-90, 90+")
+	}
+	switch o.Reason {
+	case "", "deadline", "packaging", "policy", "other":
+	default:
+		return fmt.Errorf("некорректный фильтр причины: допустимы deadline, packaging, policy, other")
+	}
+	return nil
+}
+
 func (p *Priority) Report(filter Filter) PriorityReport {
+	return p.ReportWithOptions(filter, PriorityOptions{})
+}
+
+func (p *Priority) ReportWithOptions(filter Filter, options PriorityOptions) PriorityReport {
 	data := p.source.Snapshot()
 	cutoff, _ := time.Parse(time.RFC3339, data.Manifest.AsOf)
 	names := make(map[string]string, len(data.Suppliers))
@@ -95,8 +121,18 @@ func (p *Priority) Report(filter Filter) PriorityReport {
 		names[supplier.ID] = supplier.Name
 	}
 	lines := make(map[string]domain.ReturnLine, len(data.Returns))
+	ageByLine := make(map[string]int, len(data.Returns))
 	for _, line := range data.Returns {
 		lines[line.ID] = line
+		received, err := time.Parse(time.RFC3339, line.WarehouseReceivedAt)
+		if err != nil {
+			continue
+		}
+		age := int(cutoff.Sub(received).Hours() / 24)
+		if age < 0 {
+			age = 0
+		}
+		ageByLine[line.ID] = age
 	}
 	allocations := make(map[string]string)
 	decisionAt := make(map[string]time.Time)
@@ -134,10 +170,42 @@ func (p *Priority) Report(filter Filter) PriorityReport {
 		}
 	}
 
+	reasonLines := make(map[string]bool)
+	if options.Reason != "" {
+		for _, event := range events {
+			if event.Type != "rejected" || eventReason(event) != options.Reason {
+				continue
+			}
+			lineID, ok := allocations[event.AllocationID]
+			if !ok {
+				continue
+			}
+			line, ok := lines[lineID]
+			if !ok || !filter.Includes(event.OccurredAt, line.SupplierID) {
+				continue
+			}
+			reasonLines[lineID] = true
+		}
+	}
+	included := func(lineID string) bool {
+		if options.Reason != "" && !reasonLines[lineID] {
+			return false
+		}
+		if options.AgeBucket != "" {
+			age, ok := ageByLine[lineID]
+			if !ok || ageBucketKey(age) != options.AgeBucket {
+				return false
+			}
+		}
+		return true
+	}
+
 	report := PriorityReport{
 		From:       filter.From.Format(time.DateOnly),
 		To:         filter.Until.AddDate(0, 0, -1).Format(time.DateOnly),
 		SupplierID: filter.SupplierID,
+		AgeBucket:  options.AgeBucket,
+		Reason:     options.Reason,
 		AsOf:       data.Manifest.AsOf,
 		Capital: CapitalMetric{Buckets: []AgeBucket{
 			{Key: "0-30", Label: "0–30 дней"},
@@ -152,7 +220,7 @@ func (p *Priority) Report(filter Filter) PriorityReport {
 	receivedLines, decided, within48 := 0, 0, 0
 	receivedReturns := make(map[string]bool)
 	for _, row := range rows {
-		if !filter.Includes(row.WarehouseReceivedAt, row.SupplierID) {
+		if !filter.Includes(row.WarehouseReceivedAt, row.SupplierID) || !included(row.ID) {
 			continue
 		}
 		receivedLines++
@@ -189,12 +257,14 @@ func (p *Priority) Report(filter Filter) PriorityReport {
 		if !ok || !filter.Includes(event.OccurredAt, line.SupplierID) {
 			continue
 		}
-		rejected++
-		reason := "other"
-		if event.Reason != nil {
-			reason = *event.Reason
+		if !included(lineID) {
+			continue
 		}
-		switch reason {
+		if options.Reason != "" && eventReason(event) != options.Reason {
+			continue
+		}
+		rejected++
+		switch eventReason(event) {
 		case "deadline":
 			reasons.Deadline++
 		case "packaging":
@@ -205,10 +275,21 @@ func (p *Priority) Report(filter Filter) PriorityReport {
 			reasons.Other++
 		}
 	}
+	filtered := options.AgeBucket != "" || options.Reason != ""
 	dispatched := 0
 	for _, shipment := range data.SupplierReturns {
-		if shipment.Posted && domain.KnownAt(shipment.DispatchedAt, shipment.DispatchedAt, cutoff) && filter.Includes(shipment.DispatchedAt, shipment.SupplierID) {
+		if !shipment.Posted || !domain.KnownAt(shipment.DispatchedAt, shipment.DispatchedAt, cutoff) || !filter.Includes(shipment.DispatchedAt, shipment.SupplierID) {
+			continue
+		}
+		if !filtered {
 			dispatched++
+			continue
+		}
+		for _, allocation := range shipment.Lines {
+			if included(allocation.ReturnLineID) {
+				dispatched++
+				break
+			}
 		}
 	}
 	report.Rejections = RejectionsMetric{
@@ -221,7 +302,7 @@ func (p *Priority) Report(filter Filter) PriorityReport {
 	}
 
 	for _, row := range rows {
-		if row.StockQuantity <= 0 || (filter.SupplierID != "" && row.SupplierID != filter.SupplierID) {
+		if row.StockQuantity <= 0 || (filter.SupplierID != "" && row.SupplierID != filter.SupplierID) || !included(row.ID) {
 			continue
 		}
 		received, err := time.Parse(time.RFC3339, row.WarehouseReceivedAt)
@@ -286,6 +367,29 @@ func (p *Priority) Report(filter Filter) PriorityReport {
 		return left.ID < right.ID
 	})
 	return report
+}
+
+func eventReason(event domain.Event) string {
+	if event.Reason == nil {
+		return "other"
+	}
+	switch *event.Reason {
+	case "deadline", "packaging", "policy":
+		return *event.Reason
+	}
+	return "other"
+}
+
+func ageBucketKey(age int) string {
+	switch {
+	case age <= 30:
+		return "0-30"
+	case age <= 60:
+		return "31-60"
+	case age <= 90:
+		return "61-90"
+	}
+	return "90+"
 }
 
 func priorityReason(status string, age int) (string, string, string) {

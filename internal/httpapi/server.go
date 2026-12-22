@@ -92,7 +92,15 @@ func (s *Server) priorityReport(w http.ResponseWriter, r *http.Request, data dom
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, service.NewPriority(service.DatasetSource(data)).Report(filter))
+	options := service.PriorityOptions{
+		AgeBucket: r.URL.Query().Get("age_bucket"),
+		Reason:    r.URL.Query().Get("reason"),
+	}
+	if err := options.Validate(); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, service.NewPriority(service.DatasetSource(data)).ReportWithOptions(filter, options))
 }
 
 func (s *Server) returnList(w http.ResponseWriter, r *http.Request, data domain.Dataset) {

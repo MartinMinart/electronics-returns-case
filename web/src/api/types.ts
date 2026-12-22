@@ -133,6 +133,8 @@ export interface ReturnsPriorityReport {
   from: string;
   to: string;
   supplier_id: string;
+  age_bucket?: string;
+  reason?: string;
   as_of: string;
   decisions: PriorityDecisions;
   rejections: PriorityRejections;
