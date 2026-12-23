@@ -16,6 +16,7 @@
 #   понимает оба формата:
 #     postgres://user:password@host:port/database?sslmode=require
 #     host=... port=... user=... password=... dbname=... sslmode=require
+#   Корректный пример Aiven host: pg-4e85720-iamartur1111-918d.a.aivencloud.com
 #   Для Aiven используйте sslmode=require; если sslmode не указан в URI,
 #   код (internal/repository/postgres.go) сам выставляет require и connect_timeout=5.
 #   Время в колонках TIMESTAMP хранится в московском локальном времени и

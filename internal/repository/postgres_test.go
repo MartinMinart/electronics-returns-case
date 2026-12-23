@@ -7,14 +7,14 @@ import (
 )
 
 func TestParseDatabaseConfigAivenURI(t *testing.T) {
-	config, err := parseDatabaseConfig("postgres://avnadmin:secret@pg-aiven.example.com:23456/defaultdb?sslmode=require")
+	config, err := parseDatabaseConfig("postgres://avnadmin:secret@pg-4e85720-iamartur1111-918d.a.aivencloud.com:23456/defaultdb?sslmode=require")
 	if err != nil {
 		t.Fatalf("parse Aiven URI: %v", err)
 	}
 	for _, want := range []string{
 		"user='avnadmin'",
 		"password='secret'",
-		"host='pg-aiven.example.com'",
+		"host='pg-4e85720-iamartur1111-918d.a.aivencloud.com'",
 		"port='23456'",
 		"dbname='defaultdb'",
 		"sslmode='require'",
