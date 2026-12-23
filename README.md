@@ -1,6 +1,22 @@
 # Кейс: сокращение потерь от клиентских возвратов – Электик
 
+[![CI](https://github.com/MartinMinart/electronics-returns-case/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/MartinMinart/electronics-returns-case/actions/workflows/ci.yml)
+
 Учебный кейс: данные синтетические, реальных организаций, поставщиков и систем учёта нет. Лицензия – MIT, см. `LICENSE`.
+
+## Живой стенд
+
+- Web: https://electik-web.onrender.com/operations
+- Главная: https://electik-web.onrender.com
+- Страница «Возвраты»: https://electik-web.onrender.com/returns-priority
+- API health: https://electik-api.onrender.com/healthz
+
+Free-план Render засыпает после простоя: первый запрос может идти 30–60 секунд.
+
+## Статус
+
+- Готово: PostgreSQL 16 на Aiven free, деплой на Render, CI GitHub Actions и 32 теста.
+- Осталось: добавить скриншоты, подготовить PNG для `og:image`, удалить старую MySQL в Aiven после подтверждения стабильности PostgreSQL.
 
 ## Контекст
 
@@ -115,6 +131,7 @@ docker compose up --build
 
 ## Ограничения
 
+- Старая MySQL в Aiven удаляется после подтверждения стабильности PostgreSQL; в коде и конфигурации она не используется.
 - Managed PostgreSQL на free-плане Render живёт ограниченное время, поэтому `render.yaml` ждёт внешнюю PostgreSQL 16 (Aiven free: без ограничения по времени, диск 1 GB), а `DATABASE_DSN` и `API_UPSTREAM` помечены `sync: false`.
 - Схема и сид применяются только при пустом volume PostgreSQL. Повторный `up` без `down -v` базу не пересоздаёт.
 - Стенд закрыт от индексации: `robots.txt`, `noindex` и `X-Robots-Tag`. Перед публикацией в портфолио их нужно убрать.
