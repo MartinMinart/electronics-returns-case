@@ -109,9 +109,13 @@ docker compose up --build
 
 `down -v` удаляет volume с базой: скрипты из `db/init` применяются только к пустой базе.
 
+## Скриншоты
+
+Скриншотов в репозитории пока нет: их снимают вручную после запуска стенда или деплоя. Что снять, какие действия выполнить перед съёмкой и как назвать файлы – `docs/screens/README.md`. Готовые файлы кладутся в `docs/screens/`, после чего ссылки на них добавляются в этот раздел.
+
 ## Ограничения
 
-- Managed PostgreSQL на free-плане Render живёт ограниченное время, а managed MySQL на free-плане Render Blueprint недоступен, поэтому `render.yaml` ждёт внешнюю PostgreSQL 16 (Aiven free: без ограничения по времени, диск 1 GB), а `DATABASE_DSN` и `API_UPSTREAM` помечены `sync: false`.
+- Managed PostgreSQL на free-плане Render живёт ограниченное время, поэтому `render.yaml` ждёт внешнюю PostgreSQL 16 (Aiven free: без ограничения по времени, диск 1 GB), а `DATABASE_DSN` и `API_UPSTREAM` помечены `sync: false`.
 - Схема и сид применяются только при пустом volume PostgreSQL. Повторный `up` без `down -v` базу не пересоздаёт.
 - Стенд закрыт от индексации: `robots.txt`, `noindex` и `X-Robots-Tag`. Перед публикацией в портфолио их нужно убрать.
 - Превью ссылки в Telegram, WhatsApp и X не появится: SVG из `og:image` они не показывают, нужен PNG 1200×630 и абсолютный URL.

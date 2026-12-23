@@ -130,6 +130,7 @@ Telegram, WhatsApp, Facebook и X не показывают SVG в `og:image`: �
 - в Codespaces выполнить `go mod tidy`, `go test ./...` (32 теста), `go vet ./...`, `docker compose down -v && docker compose up --build`, проверить счётчики psql 342/8/382/570/16/1056 и ответы `/api/meta`, `/api/returns-priority`, `/api/snapshot`;
 - создать PostgreSQL 16 free в Aiven, залить `db/init/001-schema.sql` и `db/init/003-my-seed.sql` через `psql`, задать `DATABASE_DSN` с `sslmode=require` и `API_UPSTREAM` в Render, передеплоить `electik-api` и `electik-web`, проверить `/healthz` и `/api/returns-priority` через домен web-сервиса;
 - заменить `og:image` и `twitter:image` на PNG 1200×630 с абсолютным URL (сейчас SVG `/og-image.svg`);
+- снять скриншоты по `docs/screens/README.md` и добавить ссылки в `README.md`, раздел «Скриншоты»;
 - получить зелёный CI-прогон `.github/workflows/ci.yml`;
 
 Не проверено:
