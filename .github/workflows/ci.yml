@@ -1,6 +1,6 @@
 name: CI
 
-on:
+"on":
   push:
     branches: [main]
   pull_request:
@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   go:
-    name: Go: vet и тесты
+    name: "Go: vet и тесты"
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -22,7 +22,7 @@ jobs:
       - run: go test ./...
 
   web:
-    name: Web: сборка
+    name: "Web: сборка"
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -38,7 +38,7 @@ jobs:
       - run: npm run build
 
   docker:
-    name: Docker: сборка образов
+    name: "Docker: сборка образов"
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
