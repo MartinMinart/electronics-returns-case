@@ -81,6 +81,7 @@ const activeSupplierIndex = computed(() =>
       )
     : -1,
 );
+const empty = computed(() => report.value?.count === 0);
 function clearSupplierFilter() {
   filters.value.supplier_id = "";
   void refresh();
@@ -117,7 +118,16 @@ function onSupplierSelect(index: number) {
       v-else-if="busy"
       title="Загружаем показатели"
       loading
-    /><template v-else-if="report"
+    /><template v-else-if="empty">
+      <StateMessage
+        title="Нет данных за выбранный период"
+        detail="За выбранный период поступлений нет. Измените период или выберите другого поставщика."
+      />
+      <BaseButton v-if="filters.supplier_id" @click="clearSupplierFilter">
+        Сбросить фильтр поставщика
+      </BaseButton>
+    </template>
+    <template v-else-if="report"
       ><div class="stats-grid">
         <StatCard
           label="Поступления"
