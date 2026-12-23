@@ -21,8 +21,8 @@ export const fetchReturns = (
     { ...filters, page, page_size: 25 },
     signal,
   );
-export const fetchReturn = (id: string) =>
-  get<ReturnDetail>(`/returns/${encodeURIComponent(id)}`);
+export const fetchReturn = (id: string, signal?: AbortSignal) =>
+  get<ReturnDetail>(`/returns/${encodeURIComponent(id)}`, {}, signal);
 export interface PriorityScope {
   age_bucket?: string;
   reason?: string;

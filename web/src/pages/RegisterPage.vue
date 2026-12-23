@@ -27,6 +27,7 @@ const selected = ref(""),
   detail = ref<ReturnDetail | null>(null),
   detailError = ref("");
 let controller: AbortController | undefined;
+let detailController: AbortController | undefined;
 async function refresh(resetPage = true) {
   if (resetPage) page.value = 1;
   controller?.abort();
@@ -71,24 +72,37 @@ async function initialize() {
   }
 }
 async function showDetail(id: string) {
+  detailController?.abort();
+  const request = new AbortController();
+  detailController = request;
   selected.value = id;
   detail.value = null;
   detailError.value = "";
   try {
-    const result = await fetchReturn(id);
+    const result = await fetchReturn(id, request.signal);
     if (selected.value === id) detail.value = result;
   } catch (cause) {
-    if (selected.value === id)
+    if (selected.value === id && !request.signal.aborted)
       detailError.value =
         cause instanceof Error ? cause.message : "Ошибка загрузки";
   }
+}
+function closeDetail() {
+  detailController?.abort();
+  detailController = undefined;
+  detail.value = null;
+  detailError.value = "";
+  selected.value = "";
 }
 function nextPage(delta: number) {
   page.value += delta;
   void refresh(false);
 }
 onMounted(initialize);
-onBeforeUnmount(() => controller?.abort());
+onBeforeUnmount(() => {
+  controller?.abort();
+  detailController?.abort();
+});
 const columns = [
   { key: "return_id", label: "Возврат" },
   { key: "product", label: "Товар" },
@@ -348,7 +362,7 @@ const subtitle = computed(() => {
       :open="Boolean(selected)"
       :detail="detail"
       :error="detailError"
-      @close="selected = ''"
+      @close="closeDetail"
       @retry="showDetail(selected)"
   /></DashboardLayout>
 </template>
