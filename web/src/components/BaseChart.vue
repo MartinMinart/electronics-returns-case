@@ -89,7 +89,7 @@ const options = computed(() => ({
   onClick: (event: ChartEvent, _elements: ActiveElement[], chart: Chart) => {
     if (!props.selectable) return;
     const hits = chart.getElementsAtEventForMode(
-      event,
+      event as unknown as Event,
       "nearest",
       { intersect: true },
       true,
